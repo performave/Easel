@@ -112,9 +112,9 @@ Say what changed for them, not how.
 4. Commit as `chore(release): x.y.z`, then tag it: `git tag -a vx.y.z -m x.y.z`.
 5. Push the commit and the tag.
 
-The [release workflow](.github/workflows/release.yml) builds and signs the app
-and publishes it. [homebrew-tap](https://github.com/performave/homebrew-tap)
-looks for a new release every hour and updates its cask.
+The [release workflow](.github/workflows/release.yml) builds and signs the app,
+publishes it, and updates `Casks/easel.rb` in
+[homebrew-tap](https://github.com/performave/homebrew-tap).
 
 The workflow signs with the repository's `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY` secrets. Set them from
@@ -124,8 +124,16 @@ the certificate in your `Local.xcconfig`:
 scripts/set-signing-secrets.sh
 ```
 
+It updates the tap with `HOMEBREW_TAP_TOKEN`, a fine-grained token that can read
+and write the contents of `homebrew-tap` and nothing else. Without it, or once it
+expires, the release still goes out and the cask keeps the previous version.
+
+```sh
+gh secret set HOMEBREW_TAP_TOKEN --repo performave/Easel
+```
+
 A free account's Apple Development certificate lasts a year. When it runs out,
-run that again with the new one. A release can also be made on a Mac that has
+run `scripts/set-signing-secrets.sh` again with the new one. A release can also be made on a Mac that has
 the certificate: `scripts/package.sh` leaves the same zip, checksum and notes in
 `build/`, and the workflow stands aside for a tag that is already published.
 
