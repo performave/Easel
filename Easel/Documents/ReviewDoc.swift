@@ -56,7 +56,7 @@ struct ReviewDoc: View {
                         VStack(alignment: .leading, spacing: 20) {
                             if all.count > 1 { Choice(label: "Review", value: .init(get: { review.id }, set: { chosen = $0 }), options: all.enumerated().map { ($1.id, name($1, $0) + ($1.workflowState == "completed" ? ", done" : "")) }).fixedSize().padding(.leading, -9) }
                             else { Text(name(review, 0)).font(.geist(20, .medium)).foregroundStyle(Color.ink) }
-                            if review.available == false { Text("Nothing has been handed in to review yet.").foregroundStyle(Color.ink) } else { work(review); marks(review, found.rubricAssociation?._id) }
+                            if review.available == false { Text("Nothing has been submitted to review yet.").foregroundStyle(Color.ink) } else { work(review); marks(review, found.rubricAssociation?._id) }
                         }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

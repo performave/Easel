@@ -67,7 +67,7 @@ struct MainWindow: View {
     }
 }
 
-/// One page, course or assignment on its own, without the sidebar.
+/// Anything on its own, without the sidebar.
 struct SingleWindow: View {
     @Environment(Library.self) private var library
     @Environment(\.openWindow) private var openWindow
@@ -89,10 +89,10 @@ struct SingleWindow: View {
                     if let w = opener.workspace { ContextMark(context: w.context) }
                     Text(opener.route.title(library)).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1)
                     Spacer(minLength: 8)
+                    if case .page(let w, _) = opener.route { IconButton("dockPane", "Put back in the main window") { let to = opener.route; if let main = library.main { if main.workspace != w { main.go(.workspace(w), apart: false) }; main.go(to, apart: false); main.window?.makeKeyAndOrderFront(nil) } else { library.landing = to; openWindow(id: "main") }; dismiss() } }
                 }
-                DueNote(narrow: true)
                 StaleNote()
-                if opener.route != QuizRuns.shared.running.first.map({ .item($0.item) }) { QuizClock() }
+                QuizClock()
                 TileMenu()
             }
             .padding(.leading, 92).padding(.trailing, 10)
@@ -126,7 +126,8 @@ struct RouteView: View {
         case .inbox: InboxView()
         case .courses: CoursesView()
         case .grades: AllGradesView()
-        case .workspace(let w): StripView(workspace: w).id(w.id)
+        case .workspace(let w): PageView(workspace: w).id(w.id)
+        case .page(let w, let item): PageView(workspace: w, doing: item).id(w.id)
         case .item(let item): ItemView(item: item)
         case .compose(let to, let context): ComposeView(to: to, context: context)
         }
@@ -141,26 +142,10 @@ extension Route {
         case .inbox: "Inbox"
         case .courses: "Courses"
         case .grades: "Grades"
-        case .workspace(let w): w.isWork ? w.title : library.name(w.context)
+        case .workspace(let w): w.isWork ? library.query(API.assignment(w.course ?? 0, w.assignment ?? 0)).value?.title ?? w.title : library.name(w.context)
+        case .page(let w, let i): i.kind == .quiz && w.isWork ? "Quiz" : i.title
         case .item(let i): i.title
         case .compose: "New message"
-        }
-    }
-}
-
-/// When the assignment's own column is out of sight, its deadline and its button come along.
-struct DueNote: View {
-    @Environment(Library.self) private var library
-    @Environment(Opener.self) private var opener
-    var narrow: Bool
-    var body: some View {
-        if opener.listHidden, let w = opener.workspace, w.isWork, let a = library.query(API.assignment(w.course ?? 0, w.assignment ?? 0)).value {
-            HStack(spacing: 10) {
-                if let due = a.dueAt ?? library.desk.date(w.course ?? 0, a.id) { Text(narrow ? due.due : "Due " + due.dueFull).foregroundStyle(a.submission?.isIn != true && due < .now ? Color.late : Color.second).lineLimit(1) }
-                if QuizRuns.shared.running.isEmpty, !a.takesNothing, a.submission?.submittedAt != nil || a.shut(a.submission) == nil, !a.takes("online_quiz"), !a.takes("external_tool"), !a.takes("discussion_topic") {
-                    Button(a.submission?.submittedAt == nil ? "Hand in" : "Submission") { opener.open(.init(kind: .submission, context: w.context, ref: String(a.id), title: "Submission"), apart: false) }.buttonStyle(QuietButton(height: 28))
-                }
-            }.fixedSize().transition(.opacity)
         }
     }
 }
@@ -185,19 +170,9 @@ private struct TopBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if let menu { IconButton("sidebar.left", "Show sidebar", action: menu) }
-            if !opener.trail.isEmpty { IconButton("chevronLeft", "Back") { opener.back() } }
-            if let w = opener.workspace, w.isWork {
-                Button { opener.go(.workspace(.init(context: w.context, assignment: nil, title: library.name(w.context)))) } label: {
-                    HStack(spacing: 8) { ContextMark(context: w.context); if !narrow { Text(library.name(w.context)).lineLimit(1) } }.frame(height: 28).padding(.horizontal, 6).rowHover()
-                }.buttonStyle(.plain)
-                Icon("chevronRight", size: 13)
-                Text(w.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-            } else {
-                if let w = opener.workspace { ContextMark(context: w.context) }
-                Text(opener.route.title(library)).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1)
-            }
+            IconButton("chevronLeft", "Back") { opener.back() }.disabled(opener.trail.isEmpty).opacity(opener.trail.isEmpty ? 0.35 : 1)
+            Crumbs(narrow: narrow)
             Spacer(minLength: 12)
-            DueNote(narrow: narrow)
             StaleNote()
             QuizClock()
             if narrow { IconButton("search", "Search") { opener.searching = true } } else {
@@ -206,13 +181,37 @@ private struct TopBar: View {
                         .padding(.horizontal, 10).frame(width: 210, height: 32).cardSurface()
                 }.buttonStyle(.plain)
             }
-            if menu == nil, let w = opener.workspace { IconButton("openOutside", "Open in a new window") { opener.go(.workspace(w), apart: true) } }
+            if menu == nil, opener.route != .home { IconButton("openOutside", "Open this in a new window") { opener.popOut() } }
             TileMenu()
             AccountMenu()
         }
         .padding(.leading, menu != nil ? 92 : rail ? 18 : 6).padding(.trailing, 10)
         .frame(height: 52)
         .background { WindowHandle() }
+    }
+}
+
+/// Where you are, and the way back up: course, assignment, what you are doing in it.
+private struct Crumbs: View {
+    @Environment(Library.self) private var library
+    @Environment(Opener.self) private var opener
+    var narrow: Bool
+    var body: some View {
+        HStack(spacing: 2) {
+            if let w = opener.workspace {
+                let course = Route.workspace(.init(context: w.context, assignment: nil, title: library.name(w.context)))
+                step(course, narrow && opener.route != course ? "" : library.name(w.context), context: w.context)
+                if w.isWork { arrow; step(.workspace(w), Route.workspace(w).title(library)) }
+                if opener.doing != nil { arrow; step(opener.route, opener.route.title(library)) }
+            } else { Text(opener.route.title(library)).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1).padding(.leading, 4) }
+        }
+    }
+    private var arrow: some View { Icon("chevronRight", size: 12).foregroundStyle(Color.second) }
+    private func step(_ to: Route, _ name: String, context: String? = nil) -> some View {
+        let here = opener.route == to
+        return Button { opener.go(to) } label: {
+            HStack(spacing: 7) { if let context { ContextMark(context: context) }; if !name.isEmpty { Text(name).font(.geist(14, here ? .medium : .regular)).foregroundStyle(here ? Color.ink : Color.second).lineLimit(1).truncationMode(.middle) } }.frame(height: 28).padding(.horizontal, 6).rowHover()
+        }.buttonStyle(.plain).allowsHitTesting(!here).layoutPriority(here ? 1 : 0).help(here ? "" : to.title(library))
     }
 }
 

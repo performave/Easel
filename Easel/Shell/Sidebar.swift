@@ -30,13 +30,6 @@ struct Sidebar: View {
                             ForEach(groups) { g in row(g.name ?? "Group", .workspace(.init(context: "groups/\(g.id)", assignment: nil, title: g.name ?? "Group"))) { ContextMark(context: "groups/\(g.id)") } }
                         }
                     }
-                    if !library.desk.openWork.isEmpty {
-                        group("Open") {
-                            ForEach(library.desk.openWork) { w in
-                                row(w.title, .workspace(w), close: { library.desk.closeWork(w); if opener.workspace == w { opener.go(.home, apart: false) } }) { if wide { ContextMark(context: w.context) } else { WorkTile(work: w) } }
-                            }
-                        }
-                    }
                 }
             }
             .scrollIndicators(.never)
@@ -54,20 +47,8 @@ struct Sidebar: View {
         }
     }
 
-    private func row(_ title: String, _ route: Route, badge: Int = 0, close: (() -> Void)? = nil, @ViewBuilder icon: () -> some View) -> some View {
-        SideRow(title: title, route: route, badge: badge, wide: wide, close: close, icon: icon())
-    }
-}
-
-/// With no room for names, an assignment shows as a page with its first letters, so it never looks like its course.
-private struct WorkTile: View {
-    @Environment(Library.self) private var library
-    var work: Workspace
-    var body: some View {
-        let words = work.title.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        let short = (words.first?.prefix(1) ?? "") + (words.dropFirst().first { $0.first?.isNumber == true }?.prefix(2) ?? words.dropFirst().first?.prefix(1) ?? "")
-        Text(short.uppercased()).font(.geist(10, .semibold)).foregroundStyle(Color.ink).frame(width: 22, height: 26)
-            .background(library.color(work.context).opacity(0.28), in: .rect(cornerRadius: 5)).overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(library.color(work.context).opacity(0.8)) }.padding(.horizontal, -2)
+    private func row(_ title: String, _ route: Route, badge: Int = 0, @ViewBuilder icon: () -> some View) -> some View {
+        SideRow(title: title, route: route, badge: badge, wide: wide, icon: icon())
     }
 }
 
@@ -75,11 +56,10 @@ private struct SideRow<I: View>: View {
     @Environment(Opener.self) private var opener
     @Environment(Library.self) private var library
     var title: String, route: Route, badge: Int, wide: Bool
-    var close: (() -> Void)?
     var icon: I
     @State private var over = false
     var body: some View {
-        let on = opener.route == route
+        let on = opener.route == route, inside = !on && opener.workspace.map { w in if case .workspace(let mine) = route { w.context == mine.context } else { false } } ?? false
         Button { opener.go(route) } label: {
             HStack(spacing: 10) {
                 icon.overlay(alignment: .topTrailing) { if badge > 0, !wide { Circle().fill(Color.focus).frame(width: 7, height: 7).offset(x: 3, y: -2) } }
@@ -91,15 +71,13 @@ private struct SideRow<I: View>: View {
             }
             .padding(.horizontal, wide ? 10 : 17)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            .rowHover(on)
+            .rowHover(on || inside)
         }
         .buttonStyle(.plain)
+        .contextMenu { if route.opensApart, !route.isCourse { Button("Open in a new window") { opener.go(route, apart: true) } } }
         .overlay(alignment: .trailing) {
-            if wide, over, close != nil || route.opensApart {
-                HStack(spacing: 0) {
-                    if route.opensApart { IconButton("openOutside", "Open in a new window", size: 26) { opener.go(route, apart: true) } }
-                    if let close { IconButton("close", "Close", size: 26, action: close) }
-                }
+            if wide, over, route.opensApart {
+                IconButton("openOutside", "Open in a new window", size: 26) { opener.go(route, apart: true) }
                 .background(Color.shell, in: .rect(cornerRadius: 7)).padding(.trailing, 4)
             }
         }
@@ -109,7 +87,7 @@ private struct SideRow<I: View>: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
-private extension Route { var opensApart: Bool { self != .home } }
+private extension Route { var opensApart: Bool { self != .home }; var isCourse: Bool { if case .workspace(let w) = self { w.course != nil } else { false } } }
 
 struct CourseMenu: View {
     @Environment(Library.self) private var library

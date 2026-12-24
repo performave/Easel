@@ -9,6 +9,43 @@ What counts as a breaking change here, and how a release is cut, is in
 
 ## [Unreleased]
 
+An assignment is now one page, with what you open beside it in tabs, in place
+of the row of columns.
+
+### Added
+
+- An app icon.
+- An assignment's page has it all in one place: when it is due and closes, its
+  points and share of your grade, attempts used, who graded it and when, the
+  class's low, mean and high, instructions, files, rubric and comments.
+- Course pages show the term, the instructor, your score and how much is
+  graded. Modules and assignments show due times, points and what you have
+  submitted.
+- An arrow on every assignment, page and file opens it in a new window, and so
+  does right-clicking it. ⌥⌘N does the same for what is on screen.
+- New windows open beside the one you are using when there is room.
+- Back is always at the top left, next to where you are.
+
+### Changed
+
+- Due dates always include the time, and lists show points.
+- Easel uses Canvas's own words, such as Submit, Submitted and New attempt.
+- Confirming a submission happens on the page instead of in a dialog.
+- Drafts and quizzes fill the window, and what was open beside the assignment
+  stays open.
+- The AI app tool `hand_in` is now `submit_assignment`, and assignments are read
+  with `submitted` and `cannot_submit` in place of `handed_in` and
+  `cannot_hand_in`.
+
+### Removed
+
+- The row of columns, its overview, and the list of open work in the sidebar.
+  Search still puts recent assignments first.
+
+### Fixed
+
+- The clock for a running quiz goes back to its questions, not its first page.
+
 ## [0.2.0] - 2026-12-24
 
 Easel is now a native Mac app, rebuilt around the thing you are working on

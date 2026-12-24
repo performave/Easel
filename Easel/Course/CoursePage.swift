@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The first column of a course or group: its sections, each listing things that open beside it.
-struct CourseColumn: View {
+/// A course or group: its sections, each listing things that open beside it.
+struct CoursePage: View {
     @Environment(Library.self) private var library
     @Environment(Opener.self) private var opener
     var workspace: Workspace
+    var narrow: Bool
     private var context: String { workspace.context }
 
     var body: some View {
@@ -12,18 +13,21 @@ struct CourseColumn: View {
         let tabs = sections(course), current = opener.section(context) ?? opening(course, tabs)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(library.name(context)).font(.geist(21, .medium)).tracking(-0.3).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    if let e = course?.enrollments?.first, let score = e.computedCurrentScore, course?.hideFinalGrades != true {
-                        Button { opener.setSection(context, .grades) } label: { Text((e.computedCurrentGrade.map { $0 + "  " } ?? "") + "\(score.points)%").font(.geist(15, .medium)).foregroundStyle(Color.ink) }.buttonStyle(.plain).help("Grades")
+                PageTitle(title: library.name(context), detail: about(course)) {
+                    if current != .grades, let e = course?.enrollments?.first, let score = e.computedCurrentScore, course?.hideFinalGrades != true {
+                        Button { opener.setSection(context, .grades) } label: {
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text("\(score.points)%" + (e.computedCurrentGrade.map { "  " + $0 } ?? "")).font(.geist(18, .semibold)).foregroundStyle(Color.ink)
+                                if let tally { Text(tally).font(.geist(13)) }
+                            }.padding(.horizontal, 8).padding(.vertical, 4).rowHover()
+                        }.buttonStyle(.plain).help("See your grades").padding(.trailing, -8)
                     }
                 }
                 let near = Self.near(tabs, current), rest = tabs.filter { !near.contains($0) }
                 FlowRow(spacing: 2) {
                     ForEach(near) { s in
                         Button { opener.setSection(context, s) } label: {
-                            Text(s.title).font(.geist(13, s == current ? .medium : .regular)).foregroundStyle(s == current ? Color.ink : Color.second).padding(.horizontal, 9).frame(height: 28).rowHover(s == current, radius: 7)
+                            Text(s.title).font(.geist(14, s == current ? .medium : .regular)).foregroundStyle(s == current ? Color.ink : Color.second).padding(.horizontal, 11).frame(height: 32).rowHover(s == current, radius: 7)
                         }.buttonStyle(.plain).accessibilityAddTraits(s == current ? .isSelected : [])
                     }
                     if !rest.isEmpty || !tools.isEmpty {
@@ -31,25 +35,40 @@ struct CourseColumn: View {
                             ForEach(rest) { s in Button(s.title) { opener.setSection(context, s) } }
                             if !rest.isEmpty, !tools.isEmpty { Divider() }
                             ForEach(tools) { t in Button(t.label ?? "Tool") { opener.open(tool(t), apart: nil) } }
-                        } label: { HStack(spacing: 4) { Text("More").font(.geist(13)); Icon("chevronDown", size: 12) }.foregroundStyle(Color.second).padding(.horizontal, 9).frame(height: 28).contentShape(.rect) }
+                        } label: { HStack(spacing: 4) { Text("More"); Icon("chevronDown", size: 12) }.foregroundStyle(Color.second).padding(.horizontal, 11).frame(height: 32).contentShape(.rect) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     }
-                }.padding(.leading, -9)
+                }.padding(.leading, -11)
             }
-            .padding(EdgeInsets(top: 18, leading: 18, bottom: 10, trailing: 14))
-            .hairline(.bottom)
-            SectionView(section: current, context: context).id(current)
+            .padding(EdgeInsets(top: 28, leading: narrow ? 24 : 32, bottom: 12, trailing: narrow ? 24 : 32))
+            .frame(maxWidth: Self.width).frame(maxWidth: .infinity).hairline(.bottom)
+            SectionView(section: current, context: context).id(current).padding(.horizontal, narrow ? 6 : 14).frame(maxWidth: Self.width).frame(maxWidth: .infinity)
         }
         .onChange(of: tabs, initial: true) { opener.tabs = tabs; if opener.section(context) == nil, !tabs.isEmpty, tabs.contains(current) { opener.setSection(context, current) } }
         .task { if let id = workspace.course { await library.query(API.course(id)).load(maxAge: 600) } }
         .task { await library.query(API.tabs(context)).load(maxAge: 3600) }
+        .task { if let id = workspace.course { await library.query(API.assignmentGroups(id)).load(maxAge: 600) } }
+    }
+    static let width: CGFloat = 824
+
+    /// "CHEM 110L, Fall 2026, Dr. Okafor"
+    private func about(_ course: Course?) -> String {
+        guard let course else { return "" }
+        let code = course.courseCode.flatMap { c in library.name(context).localizedCaseInsensitiveContains(c) || (course.name ?? "").count < c.count ? nil : c }
+        return [code, course.term?.name.flatMap { $0 == "Default Term" ? nil : $0 }, course.teachers.flatMap { $0.isEmpty ? nil : $0.prefix(3).map(\.label).formatted() + ($0.count > 3 ? " and \($0.count - 3) more" : "") }].compactMap { $0 }.joined(separator: ", ")
+    }
+    /// "8 of 11 graded"
+    private var tally: String? {
+        guard let id = workspace.course, let groups = library.query(API.assignmentGroups(id)).value else { return nil }
+        let all = groups.flatMap { $0.assignments ?? [] }.filter { $0.published != false && $0.gradingType != "not_graded" && ($0.pointsPossible ?? 0) > 0 }
+        return all.isEmpty ? nil : "\(all.filter { $0.submission?.grade != nil || $0.submission?.excused == true }.count) of \(all.count) graded"
     }
 
     /// The sections used most stay in view, always in the same places; the one in use joins them.
     private static func near(_ tabs: [Section], _ current: Section) -> [Section] {
-        if tabs.count <= 6 { return tabs }
-        let wanted: [Section] = [.modules, .assignments, .grades, .discussions, .files, .announcements, .pages, .syllabus]
-        let first = Array(wanted.filter(tabs.contains).prefix(3))
+        if tabs.count <= 7 { return tabs }
+        let wanted: [Section] = [.home, .modules, .assignments, .grades, .discussions, .files, .announcements, .pages, .syllabus]
+        let first = Array(wanted.filter(tabs.contains).prefix(4))
         return first.contains(current) || !tabs.contains(current) ? first : first + [current]
     }
 
@@ -67,7 +86,7 @@ struct CourseColumn: View {
         return out.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
     private func opening(_ course: Course?, _ tabs: [Section]) -> Section {
-        let wanted: Section = switch course?.defaultView { case "modules": .modules; case "assignments": .assignments; case "syllabus": .syllabus; default: tabs.contains(.modules) ? .modules : tabs.contains(.assignments) ? .assignments : .home }
+        let wanted: Section = switch course?.defaultView { case "modules": .modules; case "assignments": .assignments; case "syllabus": .syllabus; case "wiki", "feed": .home; default: tabs.contains(.modules) ? .modules : tabs.contains(.assignments) ? .assignments : .home }
         return tabs.contains(wanted) || tabs.isEmpty ? wanted : tabs.first ?? .home
     }
 }
@@ -106,7 +125,6 @@ struct ListRow<Trailing: View>: View {
     var item: Item?
     var action: (() -> Void)?
     @ViewBuilder var trailing: Trailing
-    @State private var over = false
 
     var body: some View {
         let open = item.map { i in opener.workspace.map { opener.columns($0).contains(i) } ?? false } ?? false
@@ -114,17 +132,24 @@ struct ListRow<Trailing: View>: View {
             HStack(spacing: 11) {
                 Icon(icon, size: 18).foregroundStyle(Color.ink)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.geist(14, strong ? .medium : .regular)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
                     if let detail, !detail.isEmpty { Text(detail).font(.geist(13)).lineLimit(1) }
                 }
+                if strong { Circle().fill(Color.focus).frame(width: 7, height: 7).accessibilityLabel("Unread") }
                 Spacer(minLength: 6)
-                if over, let item { Color.clear.frame(width: 24, height: 1).overlay { IconButton("openOutside", "Open in its own window", size: 26) { opener.open(item, apart: true) } } }
                 trailing
             }
-            .padding(.leading, 10 + CGFloat(indent) * 16).padding(.trailing, 10).padding(.vertical, 7)
-            .frame(minHeight: 38).rowHover(open)
+            .padding(.leading, 12 + CGFloat(indent) * 16).padding(.trailing, item == nil ? 12 : 44).padding(.vertical, 8)
+            .frame(minHeight: 46).rowHover(open && opener.current == item?.id)
         }
-        .buttonStyle(.plain).onHover { over = $0 }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) { if let item { ApartButton { opener.open(item, apart: true) }.padding(.trailing, 8) } }
+        .modifier(MaybeMenu(item: item))
+    }
+    private struct MaybeMenu: ViewModifier {
+        @Environment(Opener.self) private var opener
+        var item: Item?
+        func body(content: Content) -> some View { if let item { content.openMenu(item, opener) } else { content } }
     }
 }
 extension ListRow where Trailing == EmptyView {
@@ -133,9 +158,16 @@ extension ListRow where Trailing == EmptyView {
     }
 }
 
+/// Two lines at the end of a row: the one that matters, and the one that explains it.
+struct Ending: View {
+    var top: String, under = ""
+    var tone = Color.ink
+    var body: some View { VStack(alignment: .trailing, spacing: 1) { Text(top).font(.geist(14, .medium)).foregroundStyle(tone); if !under.isEmpty { Text(under).font(.geist(13)) } }.lineLimit(1).fixedSize() }
+}
+
 struct SectionList<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { ScrollView { LazyVStack(alignment: .leading, spacing: 1) { content }.padding(8).padding(.bottom, 12) } }
+    var body: some View { ScrollView { LazyVStack(alignment: .leading, spacing: 1) { content }.padding(8).padding(.top, 6).padding(.bottom, 40) } }
 }
 struct Heading: View {
     var text: String
@@ -183,7 +215,7 @@ private struct PageList: View {
             let shown = pages.filter { find.isEmpty || ($0.title ?? "").localizedCaseInsensitiveContains(find) }
             SectionList {
                 if pages.count > 12 { Field(prompt: "Find a page", text: $find, icon: "search").padding(6) }
-                ForEach(shown) { p in ListRow(icon: "read", title: p.title ?? "Untitled", detail: p.updatedAt.map { "Changed \($0.ago)" }, item: .page(p.url ?? "", p.title ?? "Page", in: context)) }
+                ForEach(shown) { p in ListRow(icon: "read", title: p.title ?? "Untitled", detail: p.updatedAt.map { "Edited \($0.ago)" }, item: .page(p.url ?? "", p.title ?? "Page", in: context)) }
                 if shown.isEmpty { Empty("read", "No pages") }
             }
         }
@@ -211,18 +243,24 @@ private struct ModuleList: View {
                     let hits = (m.items ?? []).filter { ($0.title ?? "").localizedCaseInsensitiveContains(find) }, named = (m.name ?? "").localizedCaseInsensitiveContains(find)
                     let open = looking || opened.contains(m.id)
                     if !looking || named || !hits.isEmpty {
-                        Button { withAnimation(.snappy(duration: 0.2)) { library.desk.setOpenModules(course, opened.symmetricDifference([m.id])) } } label: {
-                            HStack(spacing: 8) {
-                                Icon("chevronRight", size: 13).rotationEffect(.degrees(open ? 90 : 0))
-                                Text(m.name ?? "Module").font(.geist(14, .medium)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
-                                Spacer()
-                                if m.state == "locked" { Icon("lock", size: 16) } else if m.state == "completed" { Icon("check", size: 16).foregroundStyle(Color.done) }
-                            }.padding(.horizontal, 10).padding(.vertical, 9).rowHover()
-                        }.buttonStyle(.plain).disabled(looking).accessibilityAddTraits(.isHeader).accessibilityValue(open ? "Open" : "Closed")
-                        if open {
-                            if m.state == "locked" { Text(locked(m, modules)).font(.geist(13)).padding(.leading, 31).padding(.bottom, 6) }
-                            if let items = m.items { ForEach(looking && !named ? hits : items) { ModuleItemRow(item: $0, module: m, course: course) } } else { MoreItems(module: m, course: course) }
+                        VStack(spacing: 0) {
+                            Button { withAnimation(.snappy(duration: 0.2)) { library.desk.setOpenModules(course, opened.symmetricDifference([m.id])) } } label: {
+                                HStack(spacing: 8) {
+                                    Icon("chevronRight", size: 13).rotationEffect(.degrees(open ? 90 : 0))
+                                    Text(m.name ?? "Module").font(.geist(14, .medium)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                                    Spacer()
+                                    if m.state == "locked" { Text(locked(m, modules)).font(.geist(13)).lineLimit(1); Icon("lock", size: 16) } else {
+                                        let need = (m.items ?? []).filter { $0.completionRequirement != nil }, did = need.filter { $0.completionRequirement?.completed == true }.count
+                                        Text(need.isEmpty ? count((m.items ?? []).filter { $0.type != "SubHeader" }.count, "item") : "\(did) of \(need.count) done").font(.geist(13))
+                                        if m.state == "completed" { Icon("check", size: 16).foregroundStyle(Color.done).accessibilityLabel("Completed") }
+                                    }
+                                }.padding(.horizontal, 12).frame(minHeight: 38).contentShape(.rect)
+                            }.buttonStyle(.plain).disabled(looking).accessibilityAddTraits(.isHeader).accessibilityValue(open ? "Open" : "Closed")
+                            if open {
+                                VStack(spacing: 0) { if let items = m.items { Rows(looking && !named ? hits : items) { ModuleItemRow(item: $0, module: m, course: course) } } else { MoreItems(module: m, course: course) } }.frame(maxWidth: .infinity, alignment: .leading).cardSurface()
+                            }
                         }
+                        .padding(4).background(Color.tray, in: .rect(cornerRadius: 12)).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline) }.padding(.bottom, 12)
                     }
                 }
             }
@@ -245,7 +283,7 @@ private struct ModuleList: View {
         var module: Module, course: Int
         var body: some View {
             let q = library.query(API.moduleItems(course, module.id))
-            Group { if let items = q.value { ForEach(items) { ModuleItemRow(item: $0, module: module, course: course) } } else { ProgressView().controlSize(.small).padding(10) } }.task { await q.load() }
+            Group { if let items = q.value { Rows(items) { ModuleItemRow(item: $0, module: module, course: course) } } else { ProgressView().controlSize(.small).padding(10) } }.task { await q.load() }
         }
     }
 }
@@ -256,20 +294,21 @@ private struct ModuleItemRow: View {
     var item: ModuleItem, module: Module, course: Int
     var body: some View {
         let context = "courses/\(course)"
-        if item.type == "SubHeader" { Heading(item.title ?? "").padding(.leading, 12 + CGFloat(item.indent ?? 0) * 16) }
+        if item.type == "SubHeader" { Heading(item.title ?? "").padding(.leading, 2 + CGFloat(item.indent ?? 0) * 16).padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading) }
         else if let to = Materials.item(item, context, library.domain) {
-            let facts = [item.contentDetails?.dueAt?.due, item.contentDetails?.pointsPossible.map { count(Int($0), "point") }].compactMap { $0 }.joined(separator: ", ")
-            ListRow(icon: to.icon, title: item.title ?? "Untitled", detail: facts, indent: 1 + (item.indent ?? 0), item: to, action: {
+            let work = (library.query(API.assignmentGroups(course)).value ?? []).flatMap { $0.assignments ?? [] }.first { a in to.kind == .assignment && a.id == to.number || to.kind == .quiz && a.quizId == to.number || to.kind == .topic && a.discussionTopic?.id == to.number }
+            ListRow(icon: to.icon, title: item.title ?? "Untitled", detail: work.map { $0.standing(nil).0 } ?? to.about(library), indent: item.indent ?? 0, item: to, action: {
                 opener.open(to)
                 // Canvas counts an item as viewed only when it is told.
                 if item.completionRequirement != nil { Task { _ = try? await CanvasClient.shared.send("POST", "/api/v1/courses/\(course)/modules/\(module.id)/items/\(item.id)/mark_read"); await library.query(API.modules(course)).refresh() } }
             }) {
+                if let work { WorkEnding(assignment: work, course: course) } else if let due = item.contentDetails?.dueAt { Ending(top: due.due, under: item.contentDetails?.pointsPossible.map { count($0, "point") } ?? "") }
                 if item.contentDetails?.lockedForUser == true { Icon("lock", size: 15) }
                 if let need = item.completionRequirement {
                     if need.completed == true { Icon("check", size: 15).foregroundStyle(Color.done).accessibilityLabel("Done") }
                     else if need.type == "must_mark_done" {
                         Button("Mark done") { Task { await library.change { try await CanvasClient.shared.send("PUT", "/api/v1/courses/\(course)/modules/\(module.id)/items/\(item.id)/done") }; await library.query(API.modules(course)).refresh() } }.buttonStyle(QuietButton(height: 26))
-                    } else { Text(["must_view": "View", "must_contribute": "Reply", "must_submit": "Hand in", "min_score": "Score \((need.minScore ?? 0).points)"][need.type ?? ""] ?? "").font(.geist(13)) }
+                    } else { Text(["must_view": "View", "must_contribute": "Reply", "must_submit": "Submit", "min_score": "Score \((need.minScore ?? 0).points)"][need.type ?? ""] ?? "").font(.geist(13)) }
                 }
             }
         }
@@ -282,13 +321,31 @@ struct AssignmentRow: View {
     @Environment(Library.self) private var library
     var assignment: Assignment, course: Int
     var body: some View {
-        let a = assignment, s = a.submission, due = a.dueAt ?? library.desk.date(course, a.id)
-        ListRow(icon: a.takes("online_quiz") ? "quiz" : a.takes("discussion_topic") ? "speech" : "checklist", title: a.title, detail: due?.due ?? "No date", item: .init(kind: .assignment, context: "courses/\(course)", ref: String(a.id), title: a.title)) {
-            if let s, s.grade != nil || s.excused == true { Text(gradeText(a, s)).foregroundStyle(Color.ink) }
-            else if s?.submittedAt != nil { Text("Handed in").font(.geist(13)).foregroundStyle(Color.done) }
-            else if s?.missing == true { Text("Missing").font(.geist(13, .medium)).foregroundStyle(Color.late) }
-            else if let p = a.pointsPossible, p > 0 { Text(p.points).font(.geist(13)) }
-        }
+        let a = assignment
+        ListRow(icon: a.takes("online_quiz") ? "quiz" : a.takes("discussion_topic") ? "speech" : "checklist", title: a.title, detail: a.standing(nil).0, item: .init(kind: .assignment, context: "courses/\(course)", ref: String(a.id), title: a.title)) { WorkEnding(assignment: a, course: course) }
+    }
+}
+
+/// The grade and when it was due, or when it is due and what it is worth.
+struct WorkEnding: View {
+    @Environment(Library.self) private var library
+    var assignment: Assignment, course: Int
+    var body: some View {
+        let a = assignment, s = a.submission, own = library.desk.date(course, a.id), due = a.dueAt ?? own, waiting = s?.isIn != true
+        if let s, s.grade != nil || s.excused == true { Ending(top: gradeText(a, s).sentence, under: due.map { "Due \($0.due.lowerDay)" } ?? "") }
+        else { Ending(top: due.map { (a.dueAt == nil ? "Your date: " : "Due ") + $0.due.lowerDay } ?? "No due date", under: [a.pointsPossible.map { count($0, "point") }, a.lockAt.map { $0 < .now ? "closed" : "until \($0.dueShort)" }].compactMap { $0 }.joined(separator: ", "), tone: waiting && due ?? .distantFuture < .now ? .late : waiting && due ?? .distantFuture < .now.adding(days: 2) ? .soon : .ink) }
+    }
+}
+
+extension Assignment {
+    /// Where the work stands, in Canvas's words.
+    func standing(_ mine: Submission?) -> (String, Color) {
+        let s = mine ?? submission
+        if s?.excused == true { return ("Excused", .second) }
+        if let when = s?.submittedAt { return ((s?.late == true ? "Submitted late, " : "Submitted ") + when.dueShort, s?.late == true ? .soon : .done) }
+        if s?.grade != nil { return ("Graded", .done) }
+        if s?.missing == true { return ("Missing", .late) }
+        return (takesNothing ? how : "Not submitted", .second)
     }
 }
 
@@ -302,12 +359,12 @@ private struct AssignmentList: View {
         Loaded(library.query(API.assignmentGroups(course))) { groups in
             let all = groups.flatMap { $0.assignments ?? [] }.filter { find.isEmpty || $0.title.localizedCaseInsensitiveContains(find) }
             SectionList {
-                HStack { Segments(value: $order, options: [(.date, "By date"), (.group, "By type")]); if all.count > 10 || !find.isEmpty { Field(prompt: "Find", text: $find, icon: "search") } }.padding(6)
+                HStack { Segments(value: $order, options: [(.date, "By date"), (.group, "By type")]); if all.count > 10 || !find.isEmpty { Field(prompt: "Find", text: $find, icon: "search") } }.padding(.bottom, 12)
                 if all.isEmpty { Empty("checklist", find.isEmpty ? "No assignments" : "No matches") }
                 if order == .group {
                     ForEach(groups) { g in
                         let mine = all.filter { a in g.assignments?.contains { $0.id == a.id } == true }
-                        if !mine.isEmpty { Heading((g.name ?? "") + ((g.groupWeight ?? 0) > 0 ? ", \(g.groupWeight!.points)%" : "")); ForEach(mine) { AssignmentRow(assignment: $0, course: course) } }
+                        if !mine.isEmpty { Tray(title: g.name ?? "Assignments") { if (g.groupWeight ?? 0) > 0 { Text("\(g.groupWeight!.points)% of grade").font(.geist(13)) } } content: { Rows(mine) { AssignmentRow(assignment: $0, course: course) } }.padding(.bottom, 12) }
                     }
                 } else {
                     let date = { (a: Assignment) in a.dueAt ?? library.desk.date(course, a.id) }
@@ -318,7 +375,7 @@ private struct AssignmentList: View {
             }
         }
     }
-    @ViewBuilder private func part(_ name: String, _ list: [Assignment]) -> some View { if !list.isEmpty { Heading(name); ForEach(list) { AssignmentRow(assignment: $0, course: course) } } }
+    @ViewBuilder private func part(_ name: String, _ list: [Assignment]) -> some View { if !list.isEmpty { Tray(name) { Rows(list) { AssignmentRow(assignment: $0, course: course) } }.padding(.bottom, 12) } }
 }
 
 private struct QuizList: View {
@@ -328,7 +385,7 @@ private struct QuizList: View {
         Loaded(library.query(API.quizzes(course))) { quizzes in
             SectionList {
                 if quizzes.isEmpty { Empty("quiz", "No quizzes") }
-                ForEach(quizzes) { q in ListRow(icon: "quiz", title: q.title ?? "Quiz", detail: [q.dueAt?.due, q.questionCount.map { count($0, "question") }].compactMap { $0 }.joined(separator: ", "), item: .init(kind: .quiz, context: "courses/\(course)", ref: String(q.id), title: q.title ?? "Quiz")) { if q.lockedForUser == true { Icon("lock", size: 15) } } }
+                ForEach(quizzes) { q in ListRow(icon: "quiz", title: q.title ?? "Quiz", detail: [q.questionCount.map { count($0, "question") }, q.timeLimit.map { count($0, "minute") }, q.allowedAttempts.map { $0 < 0 ? "any number of attempts" : count($0, "attempt") }].compactMap { $0 }.joined(separator: ", "), item: .init(kind: .quiz, context: "courses/\(course)", ref: String(q.id), title: q.title ?? "Quiz")) { Ending(top: q.dueAt.map { "Due \($0.due.lowerDay)" } ?? "No due date", under: q.pointsPossible.map { count($0, "point") } ?? ""); if q.lockedForUser == true { Icon("lock", size: 15) } } }
             }
         }
     }
@@ -423,9 +480,9 @@ private struct TopicList: View {
                 if topics.isEmpty { Empty(announcements ? "megaphone" : "speech", announcements ? "No announcements" : "No discussions") }
                 ForEach(topics.sorted { ($0.pinned == true ? 0 : 1) < ($1.pinned == true ? 0 : 1) }) { t in
                     let replies = t.discussionSubentryCount ?? 0
-                    ListRow(icon: announcements ? "megaphone" : t.pinned == true ? "pin" : "speech", title: t.title ?? "Untitled", detail: [t.author?.displayName, (t.lastReplyAt ?? t.postedAt)?.ago, replies > 0 ? count(replies, "reply", "replies") : nil].compactMap { $0 }.joined(separator: ", "), strong: t.readState == "unread",
+                    ListRow(icon: announcements ? "megaphone" : t.pinned == true ? "pin" : "speech", title: t.title ?? "Untitled", detail: [t.author?.displayName, (t.lastReplyAt ?? t.postedAt)?.ago, replies > 0 ? count(replies, "reply", "replies") : nil].compactMap { $0 }.joined(separator: ", "), strong: t.readState == "unread" && (t.unreadCount ?? 0) == 0,
                             item: .init(kind: .topic, context: context, ref: String(t.id), title: t.title ?? "Discussion")) {
-                        if let n = t.unreadCount, n > 0 { Text("\(n)").font(.geist(13, .medium)).foregroundStyle(Color.focus).accessibilityLabel("\(n) unread") } else if t.readState == "unread" { Circle().fill(Color.focus).frame(width: 7, height: 7).accessibilityLabel("Unread") }
+                        if let n = t.unreadCount, n > 0 { Text("\(n)").font(.geist(13, .medium)).foregroundStyle(Color.focus).accessibilityLabel("\(n) unread") }
                         if t.locked == true { Icon("lock", size: 15) }
                     }
                 }

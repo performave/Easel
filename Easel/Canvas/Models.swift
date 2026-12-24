@@ -128,10 +128,10 @@ struct Assignment: Decodable, Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
     var title: String { name ?? "Untitled" }
     func takes(_ type: String) -> Bool { submissionTypes?.contains(type) ?? false }
-    /// Why nothing can be handed in right now, when nothing can.
+    /// Why nothing can be submitted right now, when nothing can.
     @MainActor func shut(_ s: Submission?) -> String? {
         if let open = unlockAt, open > .now { return "Opens \(open.full)." }
-        if let lock = lockAt, lock < .now { return "Closed \(lock.dueFull). Canvas won’t take this any more." }
+        if let lock = lockAt, lock < .now { return "Closed \(lock.dueFull). Canvas no longer takes submissions." }
         if lockedForUser == true { return lockExplanation?.plain ?? "This is locked." }
         if let limit = allowedAttempts, limit > 0, (s?.attempt ?? 0) >= limit + (s?.extraAttempts ?? 0) { return limit == 1 ? "This takes one attempt, and you’ve used it." : "You’ve used all \(limit) attempts." }
         return nil
@@ -167,6 +167,9 @@ struct Submission: Decodable, Hashable {
     var submissionHistory: [Submission]?
     var rubricAssessment: [String: Mark]?
     var extraAttempts: Int?
+    /// Who graded it. Below zero when a quiz or a tool did.
+    var graderId: Int?
+    var secondsLate: Int?
     var isIn: Bool { submittedAt != nil || workflowState == "graded" || workflowState == "submitted" || workflowState == "pending_review" || excused == true }
 }
 
@@ -370,7 +373,7 @@ struct PlannerItem: Decodable, Identifiable, Hashable {
         plannableDate = try? c.decode(Date.self, forKey: .plannableDate)
         plannable = try? c.decode(Thing.self, forKey: .plannable)
         plannerOverride = try? c.decode(Override.self, forKey: .plannerOverride)
-        // `false` when there is nothing to hand in.
+        // `false` when there is nothing to submit.
         submissions = try? c.decode(State.self, forKey: .submissions)
         newActivity = try? c.decode(Bool.self, forKey: .newActivity)
         htmlUrl = try? c.decode(String.self, forKey: .htmlUrl)

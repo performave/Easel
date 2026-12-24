@@ -1,6 +1,6 @@
 import Foundation
 
-/// Anything that can fill a column or a window: a file, a page, a discussion, a website.
+/// Anything that can sit beside a page or fill a window: a file, a page, a discussion, a website.
 struct Item: Codable, Hashable, Identifiable {
     enum Kind: String, Codable { case assignment, section, page, file, topic, quiz, web, submission, draft, account, person, reviews, rubric }
     var kind: Kind
@@ -48,7 +48,7 @@ struct Item: Codable, Hashable, Identifiable {
         }
     }
 
-    /// The width a column of this kind opens at.
+    /// The width a window of this kind opens at when it is pulled out.
     var width: CGFloat {
         switch kind {
         case .assignment, .person, .reviews, .rubric: 480
@@ -87,7 +87,7 @@ enum Section: String, Codable, CaseIterable, Identifiable {
     init?(tab: String) { self.init(rawValue: tab == "wiki" ? "pages" : tab == "feed" ? "home" : tab) }
 }
 
-/// A row of columns that belong together: one assignment with its materials, a course, or a group.
+/// Somewhere to be: an assignment, a course or a group. What is open beside it belongs to it.
 struct Workspace: Codable, Hashable, Identifiable {
     var context: String
     var assignment: Int?
@@ -104,6 +104,8 @@ enum Route: Codable, Hashable {
     case home, calendar, inbox, courses, grades
     case workspace(Workspace)
     case item(Item)
+    /// Something being done inside an assignment or course, filling the window: a draft or a quiz.
+    case page(Workspace, Item)
     case compose(String, String)
 }
 

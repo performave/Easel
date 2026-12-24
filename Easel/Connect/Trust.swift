@@ -3,7 +3,9 @@ import Observation
 
 /// What an AI app may do, in the pieces people decide about.
 enum Ability: String, Codable, CaseIterable, Identifiable {
-    case coursework, grades, discussions, inbox, plan, post, message, handin
+    case coursework, grades, discussions, inbox, plan, post, message
+    /// Saved under its first name, so choices made before 0.3 still hold.
+    case submit = "handin"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,10 +16,10 @@ enum Ability: String, Codable, CaseIterable, Identifiable {
         case .plan: "Check things off and add to-dos"
         case .post: "Post in discussions"
         case .message: "Send messages and comments"
-        case .handin: "Hand in work"
+        case .submit: "Submit work"
         }
     }
-    var changes: Bool { switch self { case .plan, .post, .message, .handin: true; default: false } }
+    var changes: Bool { switch self { case .plan, .post, .message, .submit: true; default: false } }
 }
 
 enum Trust: String, Codable { case off, ask, allow }
@@ -96,7 +98,7 @@ final class Connections {
 struct Ask: Identifiable {
     var id = UUID()
     var app: String
-    /// "hand in work"
+    /// "submit work"
     var wants: String
     var facts: [(String, String)] = []
     var text: String?

@@ -3,20 +3,20 @@ import PDFKit
 import QuickLookUI
 import AVKit
 
-/// Draws any item. The same view fills a column or a window.
+/// Draws any item. The same view sits beside a page or fills a window.
 struct ItemView: View {
     var item: Item
     var body: some View {
         switch item.kind {
-        case .assignment: AssignmentDoc(item: item)
+        case .assignment: AssignmentPage(workspace: .init(context: item.context, assignment: item.number, title: item.title), narrow: true)
         case .section: SectionView(section: Section(rawValue: item.ref) ?? .home, context: item.context)
         case .page: PageDoc(item: item)
         case .file: FileDoc(item: item)
         case .topic: TopicDoc(item: item)
         case .quiz: QuizDoc(item: item)
         case .web: WebDoc(item: item)
-        case .submission: SubmissionDoc(item: item)
-        case .draft: DraftDoc(item: item)
+        case .submission: AssignmentPage(workspace: .init(context: item.context, assignment: item.number, title: item.title), narrow: true)
+        case .draft: DraftPage(workspace: .init(context: item.context, assignment: item.number, title: item.title), item: item, narrow: true)
         case .account: AccountDoc(item: item)
         case .person: PersonDoc(item: item)
         case .reviews: ReviewDoc(item: item)
@@ -70,7 +70,7 @@ struct ItemActions: View {
     }
 }
 
-// MARK: Pages and instructions
+// MARK: Pages
 
 struct PageDoc: View {
     @Environment(Library.self) private var library
@@ -79,23 +79,6 @@ struct PageDoc: View {
         Loaded(library.query(API.page(item.context, item.ref))) { page in
             if page.lockedForUser == true { Empty("lock", page.lockExplanation?.plain ?? "This page is locked.") }
             else { HTMLView(html: "<h1>\((page.title ?? item.title).escapedHTML)</h1>" + (page.body ?? ""), source: item, padding: 24) }
-        }
-    }
-}
-
-struct AssignmentDoc: View {
-    @Environment(Library.self) private var library
-    @Environment(Opener.self) private var opener
-    var item: Item
-    var body: some View {
-        Loaded(library.query(API.assignment(item.course ?? 0, item.number))) { a in
-            VStack(spacing: 0) {
-                if opener.workspace?.assignment != item.number {
-                    HStack { Text(a.dueAt?.dueFull ?? "No due date"); Spacer(); Button("Open with materials") { opener.go(.workspace(.init(context: item.context, assignment: a.id, title: a.title))) }.buttonStyle(QuietButton()) }.padding(12).hairline(.bottom)
-                }
-                if a.lockedForUser == true, (a.description ?? "").isEmpty { Empty("lock", a.lockExplanation?.plain ?? "This assignment is locked.") }
-                else { HTMLView(html: "<h1>\(a.title.escapedHTML)</h1>" + (a.description ?? "<p>No instructions</p>"), source: item, padding: 24) }
-            }
         }
     }
 }
@@ -110,7 +93,7 @@ struct FileDoc: View {
     @State private var error: String?
     var body: some View {
         Group {
-            if let place { FileSurface(url: place, item: item) }
+            if let place { FileSurface(url: place) }
             else if let error {
                 VStack { Empty("page", error) { load() }; Button("Open in Canvas") { opener.open(.web("\(origin(library.domain))/\(item.context.isEmpty ? "" : item.context + "/")files/\(item.ref)", item.title), from: item) }.buttonStyle(QuietButton()).padding(.bottom, 40) }
             } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -135,18 +118,17 @@ struct FileDoc: View {
 
 struct FileSurface: View {
     var url: URL
-    var item: Item
     var body: some View {
         switch url.pathExtension.lowercased() {
-        case "pdf": PDFPane(url: url, item: item)
+        case "pdf": PDFPane(url: url)
         case "mp4", "mov", "m4v", "mp3", "m4a", "wav", "aac": MoviePane(url: url)
-        default: QuickLookPane(url: url, item: item)
+        default: QuickLookPane(url: url)
         }
     }
 }
 
 private struct PDFPane: View {
-    var url: URL, item: Item
+    var url: URL
     @State private var view = PDFView()
     @State private var finding = false
     @State private var text = ""
@@ -155,7 +137,7 @@ private struct PDFPane: View {
     @State private var hits: [PDFSelection] = []
     @State private var at = 0
     var body: some View {
-        Surface(view: view, url: url, item: item, page: $page, pages: $pages)
+        Surface(view: view, url: url, page: $page, pages: $pages)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 2) {
                     if finding {
@@ -181,7 +163,7 @@ private struct PDFPane: View {
     private func step(_ by: Int) { guard !hits.isEmpty else { return }; at = (at + by + hits.count) % hits.count; view.go(to: hits[at]); view.setCurrentSelection(hits[at], animate: true) }
 
     private struct Surface: NSViewRepresentable {
-        var view: PDFView, url: URL, item: Item
+        var view: PDFView, url: URL
         @Binding var page: Int
         @Binding var pages: Int
         func makeCoordinator() -> Watch { Watch() }
@@ -190,7 +172,6 @@ private struct PDFPane: View {
             view.document = PDFDocument(url: url)
             let count = view.document?.pageCount ?? 0
             DispatchQueue.main.async { pages = count }
-            Thumbs.shared.set(view.document?.page(at: 0)?.thumbnail(of: .init(width: 440, height: 600), for: .cropBox), for: item)
             context.coordinator.token = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak view] _ in
                 MainActor.assumeIsolated { if let view, let p = view.currentPage, let n = view.document?.index(for: p) { page = n + 1 } }
             }
@@ -202,12 +183,10 @@ private struct PDFPane: View {
 }
 
 private struct QuickLookPane: NSViewRepresentable {
-    var url: URL, item: Item
+    var url: URL
     func makeNSView(context: Context) -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .normal)!
         view.autostarts = true; view.previewItem = url as NSURL
-        let request = QLThumbnail(url)
-        Task { Thumbs.shared.set(await request.image(), for: item) }
         return view
     }
     func updateNSView(_ view: QLPreviewView, context: Context) { if view.previewItem?.previewItemURL != url { view.previewItem = url as NSURL } }
@@ -244,15 +223,5 @@ struct WebDoc: View {
             if URL(string: item.ref)?.host() == library.domain { await WebCookies.share() }
             let made = WebPage(domain: library.domain); made.item = item; made.go(item.ref); page = made
         }
-    }
-}
-
-import QuickLookThumbnailing
-private struct QLThumbnail {
-    var url: URL
-    init(_ url: URL) { self.url = url }
-    func image() async -> NSImage? {
-        let ask = QLThumbnailGenerator.Request(fileAt: url, size: .init(width: 440, height: 600), scale: 1, representationTypes: .thumbnail)
-        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: ask).nsImage
     }
 }

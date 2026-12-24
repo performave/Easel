@@ -18,7 +18,7 @@ final class Library {
 
     func track(_ o: Opener) { if o.kind == .single { standing[ObjectIdentifier(o)] = o.route; openers[ObjectIdentifier(o)] = Weak(opener: o) } }
     func lose(_ o: Opener) { standing[ObjectIdentifier(o)] = nil; openers[ObjectIdentifier(o)] = nil }
-    func isApart(_ item: Item) -> Bool { standing.values.contains(.item(item)) }
+    func isApart(_ item: Item) -> Bool { standing.values.contains { if case .page(_, let i) = $0 { i == item } else { $0 == .item(item) } } }
     /// Brings forward the window showing this, if there is one.
     func raise(_ route: Route) -> Bool {
         guard let id = standing.first(where: { $0.value == route })?.key, let window = openers[id]?.opener?.window else { return false }
@@ -34,11 +34,11 @@ final class Library {
     func shelve(_ t: Ticket) { closed.append(t); if closed.count > 10 { desk.forget(scope: closed.removeFirst().id.uuidString + "|") } }
     func reopen(_ opener: Opener?) { if let t = closed.popLast() { (opener ?? main)?.present?(t) } }
 
-    /// Returns a page from its own window to the row it came from.
+    /// Returns something from its own window to beside the page it came from.
     func putBack(_ item: Item, openMain: () -> Void) {
         let home = origin[item.id] ?? (item.context.isEmpty || item.context == "users/self" ? main?.workspace ?? desk.openWork.first : Workspace(context: item.context, assignment: nil, title: name(item.context)))
         if let home {
-            if let main { main.go(.workspace(home), apart: false); main.place(item, in: home); main.show(item) }
+            if let main { if main.workspace != home { main.go(.workspace(home), apart: false) }; main.place(item, in: home); main.show(item) }
             else { landing = .workspace(home); desk.setColumns(home, scope: "", [item] + (desk.columns(home, scope: "") ?? []).filter { $0 != item }) }
         }
         if let window = main?.window { window.makeKeyAndOrderFront(nil) } else { openMain() }
@@ -75,7 +75,7 @@ final class Library {
         _ = await (a, b, c, d, e)
         if let me = query(API.me).value { desk.open(domain: domain, user: me.id) }
         await query(API.pastCourses).load(maxAge: 3600)
-        // Work handed in before today has no reason to stay in the list of open work.
+        // Work submitted before today has no reason to stay among what was opened lately.
         for w in desk.openWork { if let c = w.course, let n = w.assignment, let s = query(API.assignment(c, n)).value?.submission, let when = s.submittedAt, when < .now.midnight { desk.closeWork(w) } }
     }
 

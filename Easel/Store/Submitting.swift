@@ -3,9 +3,9 @@ import Observation
 
 /// Work on its way to Canvas. Lives outside any window, so leaving the page neither stops it nor starts it twice.
 @MainActor @Observable
-final class HandIn {
-    static private(set) var going: [String: HandIn] = [:]
-    static func on(_ key: String) -> HandIn { if let g = going[key] { return g }; let made = HandIn(); going[key] = made; return made }
+final class Submitting {
+    static private(set) var going: [String: Submitting] = [:]
+    static func on(_ key: String) -> Submitting { if let g = going[key] { return g }; let made = Submitting(); going[key] = made; return made }
 
     private(set) var sending = false
     /// How much of each file is up, 0 to 1.
@@ -34,8 +34,8 @@ final class HandIn {
             await submission.refresh()
             if submission.error == nil, let s = submission.value, (s.attempt ?? 0) > before, let when = s.submittedAt, when > start.addingTimeInterval(-60) { up = [:]; return true }
             let sent = files.filter { up[$0] != nil }.map(\.lastPathComponent), left = files.filter { up[$0] == nil }.map(\.lastPathComponent)
-            let detail = files.count < 2 ? "" : left.isEmpty ? " The files are up, but the work isn’t handed in." : sent.isEmpty ? "" : " \(sent.formatted()) went up, \(left.formatted()) didn’t."
-            trouble = (submission.error == nil ? "Not handed in. " : "Easel can’t tell whether this went in. Check again once you’re online. ") + CanvasError(error).localizedDescription + detail
+            let detail = files.count < 2 ? "" : left.isEmpty ? " The files are up, but the work isn’t submitted." : sent.isEmpty ? "" : " \(sent.formatted()) went up, \(left.formatted()) didn’t."
+            trouble = (submission.error == nil ? "Not submitted. " : "Easel can’t tell whether this was submitted. Check again once you’re online. ") + CanvasError(error).localizedDescription + detail
             return false
         }
     }

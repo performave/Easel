@@ -57,7 +57,7 @@ struct AppsPane: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(a.title).foregroundStyle(Color.ink)
-                        if a == .handin, c[a] == .allow { Text("Work goes in without asking you, and may use up an attempt.").font(.geist(13)).foregroundStyle(Color.late) }
+                        if a == .submit, c[a] == .allow { Text("Work is submitted without asking you, and may use up an attempt.").font(.geist(13)).foregroundStyle(Color.late) }
                     }
                     Spacer()
                     Choice(label: a.title, value: .init(get: { c[a] }, set: { t in connections.change(id) { $0[a] = t } }), options: [(.off, "Off"), (.ask, "Ask me"), (.allow, "Allow")]).fixedSize()

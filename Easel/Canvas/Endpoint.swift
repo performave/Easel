@@ -115,7 +115,7 @@ enum API {
         .list("/api/v1/courses/\(course)/assignment_groups?include[]=assignments&include[]=submission&include[]=score_statistics&override_assignment_dates=true" + (period.map { "&grading_period_id=\($0)&scope_assignments_to_student=true" } ?? ""))
     }
     static func assignment(_ course: Int, _ id: Int) -> Endpoint<Assignment> { .one("/api/v1/courses/\(course)/assignments/\(id)?include[]=submission&include[]=score_statistics") }
-    /// Everything handed in for a course, with what people said about it.
+    /// Everything submitted for a course, with what people said about it.
     static func work(_ course: Int) -> Endpoint<[Submission]> { .list("/api/v1/courses/\(course)/students/submissions?student_ids[]=self&include[]=submission_comments") }
     static func submission(_ course: Int, _ id: Int) -> Endpoint<Submission> { .one("/api/v1/courses/\(course)/assignments/\(id)/submissions/self?include[]=submission_comments&include[]=submission_history&include[]=rubric_assessment") }
     static func pages(_ context: String) -> Endpoint<[WikiPage]> { .list("/api/v1/\(context)/pages?sort=title") }

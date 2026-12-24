@@ -17,6 +17,8 @@ import AppKit
         swap(#selector(NSWindow.orderFront(_:)), #selector(NSWindow.quietFront(_:)))
         swap(#selector(NSWindow.orderFrontRegardless), #selector(NSWindow.quietRegardless))
         swap(#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.quietOrder(_:relativeTo:)))
+        // Pictures come out sharp whatever screen this Mac has.
+        if ProcessInfo.processInfo.environment["EASEL_SHARP"] != nil { swap(#selector(getter: NSWindow.backingScaleFactor), #selector(getter: NSWindow.quietScale)) }
         NSApp.windows.forEach { $0.alphaValue = 1 }
         NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { for w in NSApp.windows where w.alphaValue != 0 { w.alphaValue = 0 } } }
     }
@@ -24,6 +26,7 @@ import AppKit
 
 extension NSWindow {
     // Each calls the original, which the exchange has moved to this name.
+    @objc fileprivate var quietScale: CGFloat { 2 }
     @objc fileprivate func quietAlpha(_ value: CGFloat) { quietAlpha(0) }
     @objc fileprivate func quietKey(_ sender: Any?) { alphaValue = 0; ignoresMouseEvents = true; quietKey(sender) }
     @objc fileprivate func quietFront(_ sender: Any?) { alphaValue = 0; ignoresMouseEvents = true; quietFront(sender) }

@@ -42,7 +42,7 @@ struct EaselApp: App {
         func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
             guard let run = QuizRuns.shared.running.first ?? QuizRuns.shared.open.first else { return .terminateNow }
             let ask = NSAlert(); ask.messageText = "\(run.quiz.title ?? "A quiz") is still running"; let left = run.unsaved.count
-            ask.informativeText = (run.end != nil ? "The clock keeps going after Easel quits. " : "You haven’t handed it in. ") + (left > 0 ? "\(count(left, "answer")) \(left == 1 ? "hasn’t" : "haven’t") reached Canvas and will be lost." : "Your answers are saved in Canvas.")
+            ask.informativeText = (run.end != nil ? "The clock keeps going after Easel quits. " : "You haven’t submitted it. ") + (left > 0 ? "\(count(left, "answer")) \(left == 1 ? "hasn’t" : "haven’t") reached Canvas and will be lost." : "Your answers are saved in Canvas.")
             ask.addButton(withTitle: "Go back"); ask.addButton(withTitle: "Quit")
             return ask.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
         }
@@ -137,6 +137,7 @@ struct EaselCommands: Commands {
     var library: Library
     @FocusedValue(\.opener) private var opener
     var body: some Commands {
+        CommandGroup(after: .newItem) { Button("Open This in New Window") { opener?.popOut() }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(opener == nil) }
         CommandGroup(after: .toolbar) {
             Button("Home") { opener?.go(.home, apart: false) }.keyboardShortcut("1")
             Button("Calendar") { opener?.go(.calendar, apart: false) }.keyboardShortcut("2")
@@ -150,16 +151,16 @@ struct EaselCommands: Commands {
             Divider()
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Close Page") { if opener?.closeCurrent() != true { NSApp.keyWindow?.performClose(nil) } }.keyboardShortcut("w")
+            Button("Close Tab") { if opener?.closeCurrent() != true { NSApp.keyWindow?.performClose(nil) } }.keyboardShortcut("w")
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w", modifiers: [.command, .shift])
             Button("Reopen Closed Window") { library.reopen(opener) }.keyboardShortcut("t", modifiers: [.command, .shift]).disabled(library.closed.isEmpty)
         }
-        CommandMenu("Page") {
-            Button("Next Page") { opener?.step(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            Button("Previous Page") { opener?.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+        CommandMenu("Tab") {
+            Button("Next Tab") { opener?.step(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            Button("Previous Tab") { opener?.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             Button("Move Right") { opener?.shift(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option, .shift])
             Button("Move Left") { opener?.shift(-1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option, .shift])
-            Button("Open in Its Own Window") { if let i = opener?.currentItem { opener?.detach(i) } }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Move Tab to New Window") { if let i = opener?.currentItem { opener?.detach(i) } }.keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()
             Button("Next Course Tab") { opener?.nextTab(1) }.keyboardShortcut(.tab, modifiers: .control)
             Button("Previous Course Tab") { opener?.nextTab(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])

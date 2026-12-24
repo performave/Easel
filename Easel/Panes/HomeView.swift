@@ -17,7 +17,7 @@ struct HomeView: View {
 
     var body: some View {
         GeometryReader { frame in
-            let wide = frame.size.width > 900, _ = library.today
+            let wide = frame.size.width > 980, _ = library.today
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
@@ -30,12 +30,12 @@ struct HomeView: View {
                     if wide {
                         HStack(alignment: .top, spacing: 20) {
                             VStack(spacing: 20) { due }.frame(maxWidth: .infinity)
-                            VStack(spacing: 20) { aside }.frame(width: max(300, frame.size.width * 0.32))
+                            VStack(spacing: 20) { aside }.frame(width: 340)
                         }
                     } else { due; aside }
                 }
                 .padding(.horizontal, wide ? 32 : 16).padding(.vertical, 26)
-                .frame(maxWidth: 1240).frame(maxWidth: .infinity)
+                .frame(maxWidth: 1180).frame(maxWidth: .infinity)
             }
         }
         .task(id: planner.endpoint.path) {
@@ -71,7 +71,7 @@ struct HomeView: View {
         }
     }
 
-    /// Past work ticked by hand without being handed in, before today.
+    /// Past work ticked by hand without being submitted, before today.
     private var ticked: [Task] {
         (planner.value ?? []).filter { $0.plannerOverride?.markedComplete == true && ($0.plannableDate ?? .now).dueDay < .now.midnight && $0.submissions?.submitted != true && $0.submissions?.graded != true && !Self.today($0) }.sorted { ($0.plannableDate ?? .now) > ($1.plannableDate ?? .now) }.map(task)
     }
@@ -83,7 +83,7 @@ struct HomeView: View {
         var t = Task(id: p.id, title: p.plannable?.title ?? "Untitled", context: context, assignment: p.plannableType == "assignment" ? p.plannableId : p.plannable?.assignmentId, date: p.plannableDate, points: p.plannable?.pointsPossible, planner: p)
         t.item = p.htmlUrl.flatMap { CanvasLink.item($0, title: t.title, domain: library.domain) }
         t.done = p.plannerOverride?.markedComplete ?? handed
-        t.state = s?.missing == true && !t.done ? "Missing" : handed ? (s?.graded == true ? "Graded" : "Handed in") : t.done && p.plannableType != "planner_note" ? "Checked off, not handed in" : nil
+        t.state = s?.missing == true && !t.done ? "Missing" : handed ? (s?.graded == true ? "Graded" : "Submitted") : t.done && p.plannableType != "planner_note" ? "Checked off, not submitted" : nil
         t.canvasMissing = s?.missing == true
         return t
     }
@@ -131,44 +131,22 @@ struct HomeView: View {
         return all.filter { !$0.tasks.isEmpty }
     }
 
-    // MARK: Beside it
+    // MARK: What is new
 
     @ViewBuilder private var aside: some View {
-        if let w = library.desk.lastWork {
-            Tray("Pick up where you left off") {
-                Button { opener.go(.workspace(w)) } label: {
-                    VStack(spacing: 0) {
-                        let items = opener.columns(w)
-                        if !items.isEmpty {
-                            HStack(spacing: 8) {
-                                ForEach(items.prefix(3)) { item in Thumb(item: item, icon: 32).frame(maxWidth: .infinity).frame(height: 176).background(Color.card).clipShape(.rect(cornerRadius: 5)).overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.hairline) } }
-                            }
-                            .padding([.horizontal, .top], 14).frame(height: 160, alignment: .top).clipped().background(Color.focus.opacity(0.08))
-                        }
-                        HStack(spacing: 12) {
-                            ContextMark(context: w.context, size: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(w.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1)
-                                Text(items.isEmpty ? library.name(w.context) : count(items.count, "page") + " open").font(.geist(13)).lineLimit(1)
-                            }
-                            Spacer()
-                            Text("Continue").font(.geist(14, .medium)).foregroundStyle(Color.shell).padding(.horizontal, 14).frame(height: 32).background(Color.ink, in: .rect(cornerRadius: 8))
-                        }.padding(14).hairline()
-                    }.contentShape(.rect)
-                }.buttonStyle(.plain)
-            }
-        }
         let news = recent()
-        if !news.isEmpty { Tray("New in your courses") { Rows(news) { n in
+        if !news.isEmpty { Tray("Recent") { Rows(news) { n in
             Button { opener.open(n.item) } label: {
                 HStack(spacing: 12) {
                     ContextMark(context: n.context, size: 20)
-                    VStack(alignment: .leading, spacing: 1) { Text(n.title).foregroundStyle(Color.ink).lineLimit(1); Text(n.kind).font(.geist(13)).lineLimit(1) }
-                    Spacer()
-                    if n.fresh { Circle().fill(Color.focus).frame(width: 7, height: 7).accessibilityLabel("Unread") }
-                    Text(n.date.ago).font(.geist(13))
-                }.padding(.horizontal, 14).frame(height: 54).rowHover(radius: 0)
-            }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) { Text(n.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1); if n.fresh { Circle().fill(Color.focus).frame(width: 7, height: 7).accessibilityLabel("Unread") } }
+                        Text(library.name(n.context)).font(.geist(13)).lineLimit(1)
+                        Text("\(n.kind), \(n.date.ago.lowerDay)").font(.geist(13)).lineLimit(1)
+                    }
+                    Spacer(minLength: 30)
+                }.padding(.horizontal, 14).padding(.vertical, 9).rowHover(radius: 0)
+            }.buttonStyle(.plain).overlay(alignment: .trailing) { ApartButton { opener.open(n.item, apart: true) }.padding(.trailing, 8) }.openMenu(n.item, opener)
         } } }
     }
 
@@ -183,7 +161,7 @@ struct HomeView: View {
             for a in (library.query(API.assignmentGroups(c.id)).value ?? []).flatMap({ $0.assignments ?? [] }) {
                 guard let s = a.submission, let date = s.postedAt ?? s.gradedAt, s.grade != nil, s.workflowState != "pending_review", date > .now.adding(days: -14) else { continue }
                 let context = "courses/\(c.id)"
-                list.append(News(id: "g\(a.id)", title: a.title, kind: "Graded, \(gradeText(a, s))", context: context, date: date, fresh: false, item: .init(kind: .submission, context: context, ref: String(a.id), title: a.title)))
+                list.append(News(id: "g\(a.id)", title: a.title, kind: "Graded: \(gradeText(a, s))", context: context, date: date, fresh: false, item: .init(kind: .submission, context: context, ref: String(a.id), title: a.title)))
             }
         }
         let me = library.query(API.me).value?.id
@@ -232,42 +210,50 @@ private struct TaskRow: View {
                     if done { Icon("check", size: 13).foregroundStyle(.white) }
                 }.frame(width: 20, height: 20).contentShape(.circle.inset(by: -8))
             }
-            .buttonStyle(.plain).help(task.assignment == nil ? "Check off" : "Check off for yourself. This doesn’t hand anything in.").accessibilityLabel("Check off \(task.title)").accessibilityValue(done ? "Done" : "Not done")
+            .buttonStyle(.plain).help(task.assignment == nil ? "Check off" : "Check off for yourself. This doesn’t submit anything.").accessibilityLabel("Check off \(task.title)").accessibilityValue(done ? "Done" : "Not done")
 
             Button(action: open) {
                 HStack(spacing: 12) {
                     ContextMark(context: task.context, size: 22)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(task.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).strikethrough(done).lineLimit(1)
-                        Text((task.context == "users/self" ? "To-do" : library.name(task.context)) + (task.canvasMissing ? closing : "")).font(.geist(13)).lineLimit(1)
+                        Text(task.context == "users/self" ? "To-do" : library.name(task.context)).font(.geist(13)).lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    if let state = task.state, state != "Missing" { Text(state).font(.geist(13)).foregroundStyle(state.hasPrefix("Checked") ? Color.second : Color.done) }
-                    if dated, let date = task.date, !(over && task.ownDate) {
-                        let soon = date < .now.adding(days: 2)
-                        if task.ownDate { Icon("write", size: 13).foregroundStyle(Color.second).help("Your own date. Canvas has none.") }
-                        Text((task.ownDate ? "Your date: " : "") + date.due).font(.geist(14, soon ? .medium : .regular)).foregroundStyle(done ? Color.second : date < .now ? Color.late : soon ? Color.soon : Color.second).lineLimit(1).fixedSize()
-                    }
+                    let more = details
+                    if dated, let date = task.date {
+                        Ending(top: (task.ownDate ? "Your date: " : "") + date.due, under: more, tone: done ? .second : date < .now ? .late : date < .now.adding(days: 2) ? .soon : .ink)
+                    } else if !more.isEmpty { Text(more).font(.geist(13)).lineLimit(1) }
                 }.frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(.plain).opacity(done ? 0.55 : 1)
 
-            if over, let w = workspace { IconButton("openOutside", "Open in a new window") { opener.go(.workspace(w), apart: true) } }
-            if (!dated || (over && task.ownDate)), let course = Library.id(task.context, "courses"), let a = task.assignment {
+            if !dated || task.ownDate, let course = Library.id(task.context, "courses"), let a = task.assignment {
                 Button(task.ownDate ? "Change date" : "Set date") { picking = true }.buttonStyle(QuietButton(height: 28))
                     .popover(isPresented: $picking, arrowEdge: .bottom) { DatePick(start: task.date) { library.desk.setDate($0, course, a); picking = false } }
             }
+            if let w = workspace { ApartButton { opener.go(.workspace(w), apart: true) } } else if let item = task.item { ApartButton { opener.open(item, apart: true) } }
         }
+        .contextMenu { if let w = workspace { Button("Open") { opener.go(.workspace(w), apart: false) }; Button("Open in a new window") { opener.go(.workspace(w), apart: true) } } }
         .padding(.leading, 14).padding(.trailing, 12).frame(height: 58)
         .background(over ? Color.hover : .clear)
         .onHover { over = $0 }
         .popover(isPresented: $editing, arrowEdge: .bottom) { AddTodo(shown: $editing, note: task.planner) }
     }
-    /// Whether missing work can still be handed in.
-    private var closing: String {
-        guard let course = Library.id(task.context, "courses"), let id = task.assignment else { return "" }
-        guard let lock = task.closes ?? (library.query(API.assignmentGroups(course)).value ?? []).flatMap({ $0.assignments ?? [] }).first(where: { $0.id == id })?.lockAt else { return "" }
-        return lock < .now ? ", closed" : ", open until \(lock.due)"
+    /// Whether missing work can still be submitted.
+    private var closing: String? {
+        guard task.canvasMissing, let lock = task.closes ?? known?.lockAt else { return nil }
+        return lock < .now ? "closed" : "available until \(lock.dueShort)"
+    }
+    private var known: Assignment? {
+        guard let course = Library.id(task.context, "courses"), let id = task.assignment else { return nil }
+        return (library.query(API.assignmentGroups(course)).value ?? []).flatMap { $0.assignments ?? [] }.first { $0.id == id }
+    }
+    /// What it is worth and where it stands.
+    private var details: String {
+        let draft = task.state == nil && workspace.map { library.desk.hasDraft($0.id) } == true
+        let line = [(task.points ?? known?.pointsPossible).map { count($0, "point") }, task.state.flatMap { $0 == "Missing" ? nil : $0.prefix(1).lowercased() + $0.dropFirst() }, closing, draft ? "draft saved" : nil].compactMap { $0 }.joined(separator: ", ")
+        return line.prefix(1).uppercased() + line.dropFirst()
     }
 
     private var workspace: Workspace? { task.assignment.map { .init(context: task.context, assignment: $0, title: task.title) } }
@@ -276,7 +262,7 @@ private struct TaskRow: View {
     /// Canvas keeps this check on its own to-do list, so the two agree.
     private func flip(_ on: Bool) {
         flipped = on
-        let say = { if on { library.say(task.assignment == nil ? "Checked off" : "Checked off. This doesn’t hand anything in.") { flip(false) } } }
+        let say = { if on { library.say(task.assignment == nil ? "Checked off" : "Checked off. This doesn’t submit anything.") { flip(false) } } }
         let kind: String, id: Int
         if let p = task.planner { kind = p.plannableType; id = p.plannableId } else if task.canvasMissing, let a = task.assignment { kind = "assignment"; id = a } else {
             if let course = Library.id(task.context, "courses"), let a = task.assignment { library.desk.setFinished(on, course, a) }

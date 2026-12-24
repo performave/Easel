@@ -111,16 +111,15 @@ struct GradeSheet: View {
                 SectionList {
                     ForEach(groups) { g in
                         if let list = g.assignments, !list.isEmpty {
-                            HStack {
-                                Heading((g.name ?? "") + (weighted && (g.groupWeight ?? 0) > 0 ? ", \(g.groupWeight!.points)%" : ""))
-                                Spacer()
-                                if !hidden, let r = sum.byGroup[g.id], r.possible > 0 { Text((r.score / r.possible).formatted(.percent.precision(.fractionLength(0...1)))).font(.geist(13, .medium)).padding(.trailing, 10).padding(.top, 10) }
-                            }
-                            ForEach(list.sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }) { a in
+                            Tray(title: g.name ?? "Assignments") {
+                                Text([weighted && (g.groupWeight ?? 0) > 0 ? "\(g.groupWeight!.points)% of grade" : nil, hidden ? nil : sum.byGroup[g.id].flatMap { $0.possible > 0 ? "you have \(Self.percent($0.score / $0.possible * 100))" : nil }].compactMap { $0 }.joined(separator: ", ")).font(.geist(13))
+                            } content: {
+                            Rows(list.sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }) { a in
                                 GradeRow(assignment: a, course: course, dropped: sum.dropped.contains(a.id), notes: notes(a), fixed: hidden, attempt: .init(get: { tries[a.id] }, set: { v in withAnimation { tries[a.id] = v } })) { goal in
                                     GradeMath.needed(for: a, goal: goal, groups, weighted: weighted, tries: changed)
                                 } goals: { Self.goals(info) }
                             }
+                            }.padding(.bottom, 12)
                         }
                     }
                 }
@@ -158,7 +157,7 @@ private struct GradeRow: View {
     @State private var over = false
     @FocusState private var focused: Bool
 
-    /// Quizzes, discussions and tools open as themselves; everything else opens on what was handed in.
+    /// Quizzes, discussions and tools open as themselves; everything else opens on its own page.
     private var item: Item {
         let a = assignment, c = "courses/\(course)"
         if a.submission?.grade == nil || a.submission?.submissionComments?.isEmpty != false {
@@ -170,14 +169,14 @@ private struct GradeRow: View {
     }
     private var standing: String? {
         let a = assignment, s = a.submission
-        if dropped { return "Dropped" }
+        if dropped { return "Dropped, doesn’t count" }
         if s?.excused == true { return "Excused" }
         if s?.missing == true { return "Missing" }
         if s?.workflowState == "pending_review" { return "Part of it isn’t graded yet" }
-        if s?.grade != nil || s?.score != nil { return s?.late == true ? "Late" : nil }
+        if s?.grade != nil || s?.score != nil { return s?.submittedAt.map { (s?.late == true ? "Submitted late " : "Submitted ") + $0.dueShort } }
         if s?.workflowState == "graded" { return "Graded, not released yet" }
-        if s?.submittedAt != nil { return s?.late == true ? "Handed in late, waiting for a grade" : "Waiting for a grade" }
-        return a.takesNothing ? nil : "Not handed in"
+        if s?.submittedAt != nil { return s?.late == true ? "Submitted late, not graded yet" : "Submitted, not graded yet" }
+        return a.takesNothing ? nil : "Not submitted"
     }
     private var letters: Bool { ["letter_grade", "gpa_scale", "pass_fail"].contains(assignment.gradingType) }
 
@@ -186,8 +185,8 @@ private struct GradeRow: View {
         HStack(spacing: 8) {
             Button { opener.open(item) } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) { Text(a.title).foregroundStyle(Color.ink).lineLimit(1); if notes.some { Icon("speech", size: 14, tint: notes.new ? .focus : .second).accessibilityLabel(notes.new ? "New comment" : "Has comments") }; if notes.new { Text("New comment").font(.geist(13, .medium)).foregroundStyle(Color.focus) } }
-                    Text([a.dueAt?.due, standing].compactMap { $0 }.joined(separator: ", ")).font(.geist(13)).foregroundStyle(standing == "Missing" ? Color.late : Color.second).lineLimit(1)
+                    HStack(spacing: 6) { Text(a.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1); if notes.some { Icon("speech", size: 14, tint: notes.new ? .focus : .second).accessibilityLabel(notes.new ? "New comment" : "Has comments") }; if notes.new { Text("New comment").font(.geist(13, .medium)).foregroundStyle(Color.focus) } }
+                    Text([a.dueAt.map { "Due \($0.due.lowerDay)" } ?? "No due date", standing].compactMap { $0 }.joined(separator: ", ")).font(.geist(13)).foregroundStyle(standing == "Missing" ? Color.late : Color.second).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
             }.buttonStyle(.plain)
             if let p = a.pointsPossible, a.gradingType != "not_graded" {
@@ -209,8 +208,10 @@ private struct GradeRow: View {
                     Text("/ \(p.points)").frame(minWidth: 44, alignment: .leading)
                 }
             }
+            ApartButton { opener.open(item, apart: true) }
         }
-        .padding(.leading, 10).padding(.trailing, 6).frame(minHeight: 44).opacity(dropped ? 0.55 : 1).rowHover().onHover { over = $0 }
+        .openMenu(item, opener)
+        .padding(.leading, 12).padding(.trailing, 8).frame(minHeight: 50).opacity(dropped ? 0.55 : 1).rowHover().onHover { over = $0 }
     }
 
     private func need(_ p: Double) -> some View {

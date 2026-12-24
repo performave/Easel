@@ -82,6 +82,7 @@ struct QuizDoc: View {
     @State private var code = ""
     @State private var asking = false
     @State private var starting = false
+    @State private var width: CGFloat = 700
     @Environment(Opener.self) private var opener
     @State private var result = ""
     /// Canvas has marked answers but couldn't hand them over.
@@ -101,14 +102,14 @@ struct QuizDoc: View {
             WebDoc(item: .web("\(origin(library.domain))/\(item.context)/quizzes/\(item.ref)", item.title))
             }
         } else {
-            Loaded(library.query(API.quiz(course, item.number))) { q in front(q) }.task { await reload() }
+            Loaded(library.query(API.quiz(course, item.number))) { q in front(q) }.task { if let run = QuizRuns.shared.open.first(where: { $0.item == item }) { taking = run.session }; await reload() }
         }
     }
 
     private func reload() async {
         let sessions = library.query(API.quizSessions(course, item.number))
         await sessions.refresh()
-        // Time that ran out while Easel was closed. Canvas's own page hands in what was saved as soon as you look, so this does too.
+        // Time that ran out while Easel was closed. Canvas's own page submits what was saved as soon as you look, so this does too.
         if let s = sessions.value?.quizSubmissions.first(where: { $0.running }), let end = s.endAt, end < .now, QuizRuns.shared.open.first(where: { $0.session.id == s.id }) == nil {
             _ = try? await CanvasClient.shared.send("POST", "/api/v1/courses/\(course)/quizzes/\(item.ref)/submissions/\(s.id)/complete", json: .map(["attempt": .number(Double(s.attempt ?? 1)), "validation_token": .string(s.validationToken ?? "")]))
             await sessions.refresh()
@@ -135,13 +136,8 @@ struct QuizDoc: View {
         let limit = q.allowedAttempts ?? 1, left = limit < 0 ? Int.max : done.first?.attemptsLeft ?? limit - done.count
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(q.title ?? item.title).font(.geist(22, .medium)).foregroundStyle(Color.ink)
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 6) {
-                    fact("Due", q.dueAt?.dueFull); fact("Questions", q.questionCount.map(String.init)); fact("Points", q.pointsPossible?.points)
-                    fact("Time", q.timeLimit.map { count($0, "minute") } ?? "No limit"); fact("Attempts", limit < 0 ? "Unlimited" : left < limit ? "\(max(0, left)) of \(limit) left" : "\(limit)"); fact("Closes", q.lockAt?.dueFull)
-                    fact("Counts", ["practice_quiz": "Practice, not graded", "survey": "Survey, not graded", "graded_survey": "Survey, full points for answering"][q.quizType ?? ""] ?? (limit == 1 ? nil : ["keep_highest": "Your highest score", "keep_latest": "Your latest score", "keep_average": "The average of your scores"][q.scoringPolicy ?? ""]))
-                    fact("Questions come", q.oneQuestionAtATime == true ? "One at a time" + (q.cantGoBack == true ? ", and you can’t go back" : "") : nil)
-                }
+                PageTitle(q.title ?? item.title, library.name(item.context))
+                FactGrid(facts: facts(q, limit, done.count, open != nil), narrow: width < 560)
                 if let lost = QuizRuns.shared.lost[q.id] { VStack(alignment: .leading, spacing: 10) { Text(lost).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true); Button("Copy this for your instructor") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("\(q.title ?? item.title): \(lost)", forType: .string); library.say("Copied") }.buttonStyle(QuietButton(height: 28)) }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.late.opacity(0.1), in: .rect(cornerRadius: 10)) }
                 if let d = q.description, !d.plain.isEmpty { HTMLView(html: d, source: item, fits: true) }
                 if q.lockedForUser == true, open == nil { Text(q.lockExplanation?.plain ?? "This quiz is locked.").foregroundStyle(Color.ink) }
@@ -165,7 +161,7 @@ struct QuizDoc: View {
                             let s = t.session
                             HStack {
                                 Text("Attempt \(s.attempt ?? 1)").foregroundStyle(Color.ink)
-                                Text([s.finishedAt?.ago, s.timeSpent.map { count(max(1, $0 / 60), "minute") }].compactMap { $0 }.joined(separator: ", ")).font(.geist(13))
+                                Text([s.finishedAt?.dueShort, s.timeSpent.map { count(max(1, $0 / 60), "minute") }].compactMap { $0 }.joined(separator: ", ")).font(.geist(13))
                                 Spacer()
                                 Text(s.workflowState == "pending_review" ? "Being graded" : s.score.map { "\($0.points) / \((s.quizPointsPossible ?? q.pointsPossible ?? 0).points)" } ?? "Hidden").foregroundStyle(Color.ink)
                             }.padding(.horizontal, 12).frame(height: 40)
@@ -178,8 +174,18 @@ struct QuizDoc: View {
                     Button("See results") { peeking = true }.buttonStyle(QuietButton())
                         .confirmationDialog("See your answers now?", isPresented: $peeking) { Button("Show them now") { Task { await show(); if result.plain.isEmpty { library.problem = "Canvas has already shown these once, or isn’t showing them." } } } } message: { Text("Your instructor lets you see them once. After you close this page, they’re gone.") }
                 }
-            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
-        }
+            }.padding(.horizontal, width < 560 ? 24 : 32).padding(.top, 28).padding(.bottom, 60).frame(maxWidth: 744, alignment: .leading).frame(maxWidth: .infinity)
+        }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+    private func facts(_ q: Quiz, _ limit: Int, _ used: Int, _ running: Bool) -> [Fact] {
+        var out = [Fact(name: "Due", value: q.dueAt?.dueShort ?? "No due date", note: q.dueAt?.left ?? "")]
+        if let open = q.unlockAt, open > .now { out.append(Fact(name: "Opens", value: open.dueShort, note: open.left)) }
+        if let lock = q.lockAt { out.append(Fact(name: lock < .now ? "Closed" : "Available until", value: lock.dueShort, note: lock < .now ? "" : lock.left)) }
+        if let p = q.pointsPossible { out.append(Fact(name: "Points", value: p.points, note: ["practice_quiz": "Practice, not graded", "survey": "Survey, not graded", "graded_survey": "Survey, full points for answering"][q.quizType ?? ""] ?? "")) }
+        if let n = q.questionCount { out.append(Fact(name: "Questions", value: String(n), note: q.oneQuestionAtATime == true ? "One at a time" + (q.cantGoBack == true ? ", and you can’t go back" : "") : "")) }
+        out.append(Fact(name: "Time limit", value: q.timeLimit.map { count($0, "minute") } ?? "None"))
+        out.append(Fact(name: "Attempts", value: limit < 0 ? "Unlimited" : "\(used + (running ? 1 : 0)) of \(limit) used", note: running ? "One in progress" : limit == 1 ? "" : ["keep_highest": "Highest score counts", "keep_latest": "Latest score counts", "keep_average": "Average of your scores counts"][q.scoringPolicy ?? ""] ?? ""))
+        return out
     }
     /// Everything worth knowing before the clock starts.
     private func before(_ q: Quiz, _ limit: Int, _ left: Int) -> String {
@@ -191,7 +197,6 @@ struct QuizDoc: View {
         if q.oneQuestionAtATime == true { out.append("Questions come one at a time" + (q.cantGoBack == true ? ", and you can’t go back" : "") + ". It opens in Canvas’s own page.") }
         return out.joined(separator: "\n")
     }
-    @ViewBuilder private func fact(_ k: String, _ v: String?) -> some View { if let v { GridRow { Text(k); Text(v).foregroundStyle(Color.ink) } } }
 
     private func start() {
         starting = true
@@ -244,7 +249,7 @@ final class QuizRun {
     /// Time ran out with no way to reach Canvas: say exactly what it has and what it doesn't.
     private func leave() {
         let real = (questions ?? []).filter { $0.questionType != "text_only_question" }, gone = real.enumerated().filter { unsaved.contains($0.element.id) }.map { String($0.offset + 1) }
-        QuizRuns.shared.lost[quiz.id] = "Time ran out at \((end ?? .now).time) while Easel couldn’t reach Canvas. " + (gone.isEmpty ? "Every answer had been saved, and Canvas hands them in by itself." : "Canvas has \(real.filter { answered($0) && !unsaved.contains($0.id) }.count) of \(real.count) answers. \(gone.count == 1 ? "Question" : "Questions") \(gone.formatted()) didn’t reach it.")
+        QuizRuns.shared.lost[quiz.id] = "Time ran out at \((end ?? .now).time) while Easel couldn’t reach Canvas. " + (gone.isEmpty ? "Every answer had been saved, and Canvas submits them by itself." : "Canvas has \(real.filter { answered($0) && !unsaved.contains($0.id) }.count) of \(real.count) answers. \(gone.count == 1 ? "Question" : "Questions") \(gone.formatted()) didn’t reach it.")
     }
     @ObservationIgnored private var clock: Task<Void, Never>?
     deinit { clock?.cancel() }
@@ -295,7 +300,7 @@ final class QuizRun {
     func finish() async -> Bool {
         if over { return true }
         saver?.cancel()
-        // At the end of the time, whatever Canvas already has is better handed in than not.
+        // At the end of the time, whatever Canvas already has is better submitted than not.
         let saved = await save()
         // But with the connection only just back, the answers go first.
         guard saved || !cut && (end ?? .distantFuture).timeIntervalSinceNow < 2 else { return false }
@@ -324,7 +329,7 @@ final class QuizRun {
     @ObservationIgnored fileprivate var waiting: [String: QuizRun] = [:]
     /// What didn't reach Canvas before the time ran out, by quiz.
     fileprivate(set) var lost: [Int: String] = [:]
-    /// Every quiz not handed in yet, timed or not.
+    /// Every quiz not submitted yet, timed or not.
     var open: [QuizRun] { known.values.filter { !$0.over } }
     var running: [QuizRun] { known.values.filter { !$0.over && ($0.end ?? .distantPast) > .now }.sorted { $0.end! < $1.end! } }
 }
@@ -333,7 +338,7 @@ final class QuizRun {
 struct QuizClock: View {
     @Environment(Opener.self) private var opener
     var body: some View {
-        if let run = QuizRuns.shared.running.first, let end = run.end, opener.workspace.map({ !opener.columns($0).contains(run.item) }) ?? true {
+        if let run = QuizRuns.shared.running.first, let end = run.end, opener.doing != run.item, opener.route != .item(run.item) {
             Button { opener.open(run.item, apart: false) } label: {
                 HStack(spacing: 7) {
                     Icon("quiz", size: 16).foregroundStyle(Color.ink)
@@ -353,7 +358,7 @@ struct QuizTaker: View {
     var done: () -> Void
     @State private var run: QuizRun
     @State private var asking = false
-    @State private var handing = false
+    @State private var sending = false
     init(quiz: Quiz, course: Int, session: QuizSession, code: String, item: Item, done: @escaping () -> Void) { self.quiz = quiz; self.course = course; self.done = done; _run = State(initialValue: QuizRun.of(session, code: code, quiz: quiz, item: item)) }
 
     var body: some View {
@@ -371,13 +376,13 @@ struct QuizTaker: View {
                                 Text(Duration.seconds(left).formatted(.time(pattern: left >= 3600 ? .hourMinuteSecond : .minuteSecond))).font(.geist(14, .medium)).monospacedDigit().foregroundStyle(left < 120 ? Color.late : Color.ink).accessibilityLabel("Time left")
                             }
                         }
-                        Button("Hand in quiz") { asking = true }.buttonStyle(InkButton()).disabled(handing)
+                        Button("Submit quiz") { asking = true }.buttonStyle(InkButton()).disabled(sending)
                     }.padding(.horizontal, 16).frame(height: 48).hairline(.bottom)
                     if let f = run.failure {
                         HStack(spacing: 12) {
                             TimelineView(.periodic(from: .now, by: 1)) { t in
                                 let clock = run.end.map { $0 > t.date ? " The clock is still running." : " Time is up. Canvas still takes answers until \($0.addingTimeInterval(300).time), so keep Easel open." } ?? ""
-                                Text(run.unsaved.isEmpty ? (run.end.map { $0 <= t.date } == true ? "\(f) Every answer is saved, and Canvas hands them in by itself." : f) : "\(f) \(count(run.unsaved.count, "answer")) \(run.unsaved.count == 1 ? "is" : "are") only on this Mac.\(clock)").foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+                                Text(run.unsaved.isEmpty ? (run.end.map { $0 <= t.date } == true ? "\(f) Every answer is saved, and Canvas submits them by itself." : f) : "\(f) \(count(run.unsaved.count, "answer")) \(run.unsaved.count == 1 ? "is" : "are") only on this Mac.\(clock)").foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
                             Button("Try again") { Task { await run.save() } }.buttonStyle(QuietButton(height: 28))
@@ -404,12 +409,12 @@ struct QuizTaker: View {
         .task { if run.questions == nil { await run.load() } }
         .onChange(of: run.over, initial: true) { if run.over { done() } }
         .onDisappear { Task { await run.save() } }
-        .confirmationDialog("Hand in \(quiz.title ?? "this quiz")?", isPresented: $asking) { Button("Hand in") { handIn() } } message: { Text(open > 0 ? "\(count(open, "question")) still \(open == 1 ? "has" : "have") no answer." : "Every question has an answer.") }
+        .confirmationDialog("Submit \(quiz.title ?? "this quiz")?", isPresented: $asking) { Button("Submit") { submit() } } message: { Text(open > 0 ? "\(count(open, "question")) still \(open == 1 ? "has" : "have") no answer." : "Every question has an answer.") }
     }
-    private func handIn() {
-        guard !handing else { return }
-        handing = true
-        Task { _ = await run.finish(); handing = false }
+    private func submit() {
+        guard !sending else { return }
+        sending = true
+        Task { _ = await run.finish(); sending = false }
     }
 }
 
@@ -515,7 +520,7 @@ extension NSAttributedString {
         let out = NSMutableAttributedString(attributedString: self), all = NSRange(location: 0, length: length), fonts = NSFontManager.shared
         out.enumerateAttribute(.font, in: all) { v, r, _ in
             let traits = (v as? NSFont).map(fonts.traits) ?? []
-            var f = RichEditor.body
+            var f = RichText.body
             if traits.contains(.boldFontMask) { f = fonts.convert(f, toHaveTrait: .boldFontMask) }
             if traits.contains(.italicFontMask) { f = fonts.convert(f, toHaveTrait: .italicFontMask) }
             out.addAttribute(.font, value: f, range: r)

@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-/// What the person has laid out: open work, its columns, pins, dates and drafts.
+/// What the person has laid out: work opened lately, what is beside it, pins, dates and drafts.
 /// Lives on this Mac only, apart from anything Canvas stores.
 @MainActor @Observable
 final class Desk {
@@ -17,7 +17,6 @@ final class Desk {
         var finished: [String] = []
         /// Words typed but not sent yet: replies, comments, messages.
         var words: [String: String] = [:]
-        var last: String?
         /// Modules left open, by course.
         var modules: [String: [Int]] = [:]
         init() {}
@@ -33,7 +32,6 @@ final class Desk {
             sections = (try? c.decode([String: Section].self, forKey: .sections)) ?? [:]
             finished = (try? c.decode([String].self, forKey: .finished)) ?? []
             words = (try? c.decode([String: String].self, forKey: .words)) ?? [:]
-            last = try? c.decode(String.self, forKey: .last)
             modules = (try? c.decode([String: [Int]].self, forKey: .modules)) ?? [:]
         }
     }
@@ -61,15 +59,12 @@ final class Desk {
         try? data.write(to: folder.appending(path: "desk.json"), options: .atomic)
     }
 
-    // MARK: Open work
+    // MARK: Work opened lately, which search puts first
     var openWork: [Workspace] { saved.open }
     func keepOpen(_ w: Workspace) {
         guard w.isWork else { return }
         if !saved.open.contains(w) { edit { $0.open.append(w) } }
-        if saved.last != w.id { edit { $0.last = w.id } }
     }
-    /// The assignment used most recently, whatever order the list is in.
-    var lastWork: Workspace? { saved.open.first { $0.id == saved.last } ?? saved.open.last }
     func closeWork(_ w: Workspace) { edit { $0.open.removeAll { $0 == w } } }
 
 
@@ -141,6 +136,9 @@ final class Desk {
         writings[key] = made
         return made
     }
+    /// Whether anything has been written, without opening what hasn't been asked for.
+    func hasDraft(_ key: String) -> Bool { if let w = writings[key] { return w.text.length > 0 }; return draftSaved(key) != nil && writing(key).text.length > 0 }
+    func draftSaved(_ key: String) -> Date? { draftPlace(key).flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path())[.modificationDate] as? Date } }
     private func draftPlace(_ key: String) -> URL? { folder?.appending(path: "draft-" + key.replacingOccurrences(of: "/", with: "-") + ".rtfd") }
     private func draft(_ key: String) -> NSAttributedString {
         guard let place = draftPlace(key), let text = try? NSAttributedString(url: place, options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil) else { return NSAttributedString() }

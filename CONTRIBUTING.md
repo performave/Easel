@@ -27,7 +27,8 @@ or taking focus; add `-seen YES` to watch. To run the same steps against a
 Canvas server of your own, set `EASEL_LIVE` to a JSON file with its `origin` and
 a `session`. The steps are in `Easel/Demo/DemoScript.swift`.
 
-The pictures in the README come from this school. Never commit anything from a
+The pictures in the README come from this school, taken at double size with
+`EASEL_SHARP=1`. Never commit anything from a
 real Canvas account.
 
 ## Where things are
@@ -39,8 +40,8 @@ Easel/
   Canvas/     Requests, models, endpoints, disk cache
   Store/      Course library, layout and drafts, gathering an assignment's materials, files
   Shell/      Main window, sidebar, search, sign-in screen
-  Strip/      The row of columns and its map
-  Documents/  Pages, files, PDFs, discussions, submissions, drafts, web pages
+  Page/       An assignment's page, its draft, and the tabs beside them
+  Documents/  Pages, files, PDFs, discussions, quizzes, web pages
   Course/     Course sections and grades
   Panes/      Home, calendar, inbox
   Connect/    The MCP server, its tools, trust and approvals

@@ -42,7 +42,7 @@ import PDFKit
                 let words = w.dropFirst().joined(separator: " ")
                 for v in (window?.contentView).map(webs) ?? [] { if (try? await v.evaluateJavaScript("(()=>{const a=[...document.querySelectorAll('a[href]')].find(x=>x.textContent.trim()==='\(words)');if(a)a.click();return !!a})()")) as? Bool == true { break } }
             case "tap":
-                // Clicks whatever a screen reader would call by this name: tap Hand in, or tap 2:Send for the second one.
+                // Clicks whatever a screen reader would call by this name: tap Submit, or tap 2:Send for the second one.
                 var name = line.drop { $0 == " " }.dropFirst(4).description, skip = 0
                 if let m = name.firstMatch(of: /^(\d+):/) { skip = Int(m.1)! - 1; name.removeSubrange(m.range) }
                 let boxes = [window?.attachedSheet, NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }, window].compactMap { $0 }
@@ -83,7 +83,7 @@ import PDFKit
                 if let run = QuizRuns.shared.open.first { for q in run.questions ?? [] {
                     if q.questionType == "multiple_dropdowns_question", let a = q.answers?.first { run.set(q.id, .map([a.blankId ?? "": .id(a.key)])) }
                     if q.questionType == "matching_question" { run.set(q.id, .list((q.answers ?? []).map { a in .map(["answer_id": .id(a.key), "match_id": .id(String(q.matches?.first { ["Na": "Sodium", "K": "Potassium"][a.text ?? ""] == $0.text }?.matchId ?? 0))]) })) }
-                    if q.questionType == "essay_question" { let t = NSMutableAttributedString(string: "Yield is ", attributes: [.font: RichEditor.body]); t.append(NSAttributedString(string: "actual over theoretical", attributes: [.font: NSFont(name: "Geist-Bold", size: 15) ?? .boldSystemFont(ofSize: 15)])); run.set(q.id, .string(t.canvasHTML)) }
+                    if q.questionType == "essay_question" { let t = NSMutableAttributedString(string: "Yield is ", attributes: [.font: RichText.body]); t.append(NSAttributedString(string: "actual over theoretical", attributes: [.font: NSFont(name: "Geist-Bold", size: 15) ?? .boldSystemFont(ofSize: 15)])); run.set(q.id, .string(t.canvasHTML)) }
                     if q.questionType == "file_upload_question" { let f = URL.temporaryDirectory.appending(path: "sketch.pdf"); try? School.pdf(1).write(to: f); do { let id = try await CanvasClient.shared.upload(f, to: "/api/v1/courses/1/quizzes/\(run.quiz.id)/submissions/self/files"); run.set(q.id, .string(String(id))) } catch { print("quiz file failed", error) } }
                 } } else { print("no quiz") }; fflush(stdout)
             case "ax":
@@ -100,13 +100,13 @@ import PDFKit
                 // Puts a started report where a person would have typed one: draft courses/1/11
                 let t = NSMutableAttributedString(), space = NSMutableParagraphStyle(); space.paragraphSpacing = 8; space.lineSpacing = 3
                 for (bold, words) in [(true, "Purpose"), (false, "To make alum from aluminum foil and compare the mass collected with the most the reaction could give."), (true, "Data"), (false, "The foil weighed 1.00 g. After drying overnight, the crystals weighed 14.1 g."), (true, "Calculations"), (false, "1.00 g of aluminum is 0.0371 mol. Each mole gives one mole of alum, so the theoretical yield is 17.6 g and the percent yield is 80.1%."), (true, "Discussion"), (false, "Most of the loss came from the second filtration. The solution was still warm, and alum is about twice as soluble at 40 °C as it is at 20 °C.")] {
-                    t.append(NSAttributedString(string: words + "\n", attributes: [.font: bold ? NSFont(name: "Geist-SemiBold", size: 18) ?? .boldSystemFont(ofSize: 18) : RichEditor.body, .foregroundColor: NSColor.labelColor, .paragraphStyle: space]))
+                    t.append(NSAttributedString(string: words + "\n", attributes: [.font: bold ? NSFont(name: "Geist-SemiBold", size: 18) ?? .boldSystemFont(ofSize: 18) : RichText.body, .foregroundColor: NSColor.labelColor, .paragraphStyle: space]))
                 }
                 Library.shared?.desk.writing(w[1]).text = t
             case "picture":
                 // Pastes a drawn picture into a draft.
                 let i = NSImage(size: .init(width: 120, height: 60), flipped: false) { r in NSColor.systemTeal.setFill(); r.fill(); return true }, a = NSTextAttachment(); a.image = i
-                let t = NSMutableAttributedString(string: "Before the chart. ", attributes: [.font: RichEditor.body]); t.append(NSAttributedString(attachment: a)); t.append(NSAttributedString(string: " After it.", attributes: [.font: RichEditor.body]))
+                let t = NSMutableAttributedString(string: "Before the chart. ", attributes: [.font: RichText.body]); t.append(NSAttributedString(attachment: a)); t.append(NSAttributedString(string: " After it.", attributes: [.font: RichText.body]))
                 Library.shared?.desk.writing(w[1]).text = t
             case "js":
                 func webs(_ v: NSView) -> [WKWebView] { (v as? WKWebView).map { [$0] } ?? v.subviews.flatMap(webs) }
@@ -116,6 +116,9 @@ import PDFKit
                 // Waits for an AI app to ask for something, then works in that card.
                 for _ in 0..<150 { target = NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == "approval" }; if target != nil { break }; try? await Task.sleep(for: .milliseconds(200)) }
                 print("panel", Approvals.shared.waiting.map { "\($0.wants) \($0.facts) \($0.notes)" }); fflush(stdout)
+            case "papers":
+                func papers(_ v: NSView) -> [PDFView] { (v as? PDFView).map { [$0] } ?? v.subviews.flatMap(papers) }
+                for p in NSApp.windows.compactMap(\.contentView).flatMap(papers) { print("paper", p.frame, p.visibleRect, p.scaleFactor, p.document?.pageCount ?? -1, p.visiblePages.count, p.alphaValue) }; fflush(stdout)
             case "sheets": print("sheets", NSApp.windows.filter { $0.attachedSheet != nil }.count, "asking", Approvals.shared.waiting.count); fflush(stdout)
             case "problem": Library.shared?.problem = "A test message."
             case "restore": Tiler.restore()
@@ -166,27 +169,29 @@ import PDFKit
     /// Draws each window from its own views, so this works behind a locked screen too.
     private static func shoot(_ name: String) async {
         guard let folder = ProcessInfo.processInfo.environment["EASEL_SHOTS"] else { return }
+        let sharp = ProcessInfo.processInfo.environment["EASEL_SHARP"] != nil
         for (i, window) in NSApp.windows.filter({ $0.isVisible && $0.frame.width > 120 && $0.frame.height > 40 }).sorted(by: { $0.windowNumber < $1.windowNumber }).enumerated() {
-            guard let root = window.contentView?.superview ?? window.contentView, let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { continue }
+            guard let root = window.contentView?.superview ?? window.contentView, let rep = sharp ? NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width * 2), pixelsHigh: Int(root.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) : root.bitmapImageRepForCachingDisplay(in: root.bounds) else { continue }
+            rep.size = root.bounds.size
             root.cacheDisplay(in: root.bounds, to: rep)
             func webs(_ v: NSView) -> [WKWebView] { (v as? WKWebView).map { [$0] } ?? v.subviews.flatMap(webs) }
             for web in webs(root) where web.bounds.width > 1 && web.shown.height > 1 {
                 // Leave out pages that something else is covering.
                 let mid = web.convert(NSPoint(x: web.shown.midX, y: web.shown.midY), to: root.superview)
-                if let hit = root.hitTest(mid), hit !== web, !hit.isDescendant(of: web) { continue }
-                let setup = WKSnapshotConfiguration(); setup.rect = web.shown
+                if let hit = root.hitTest(mid), hit !== web, !hit.isDescendant(of: web), !web.isDescendant(of: hit) { continue }
+                let setup = WKSnapshotConfiguration(); setup.rect = web.shown; if sharp { setup.snapshotWidth = NSNumber(value: web.shown.width * 2) }
                 guard let image = try? await web.takeSnapshot(configuration: setup) else { continue }
                 NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
                 var at = web.convert(web.shown, to: root); if root.isFlipped { at.origin.y = root.bounds.height - at.maxY }
                 image.draw(in: at); NSGraphicsContext.restoreGraphicsState()
             }
             func papers(_ v: NSView) -> [PDFView] { (v as? PDFView).map { [$0] } ?? v.subviews.flatMap(papers) }
-            for paper in papers(root) where paper.visibleRect.width > 1 {
-                let mid = paper.convert(NSPoint(x: paper.visibleRect.midX, y: paper.visibleRect.midY), to: root.superview)
-                if let hit = root.hitTest(mid), hit !== paper, !hit.isDescendant(of: paper) { continue }
+            for paper in papers(root) where paper.shown.width > 1 {
+                let mid = paper.convert(NSPoint(x: paper.shown.midX, y: paper.shown.midY), to: root.superview)
+                if let hit = root.hitTest(mid), hit !== paper, !hit.isDescendant(of: paper), !paper.isDescendant(of: hit) { continue }
                 NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
                 func flip(_ r: NSRect) -> NSRect { var r = r; if root.isFlipped { r.origin.y = root.bounds.height - r.maxY }; return r }
-                flip(paper.convert(paper.visibleRect, to: root)).clip()
+                flip(paper.convert(paper.shown, to: root)).clip()
                 for page in paper.visiblePages {
                     let at = flip(paper.convert(paper.convert(page.bounds(for: .cropBox), from: page), to: root))
                     page.thumbnail(of: .init(width: at.width * 2, height: at.height * 2), for: .cropBox).draw(in: at)

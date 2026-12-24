@@ -69,7 +69,7 @@ final class DemoServer: URLProtocol {
     }
 }
 
-/// The invented school. Holds changes in memory so that handing in, replying and checking off can be tried.
+/// The invented school. Holds changes in memory so that submitting, replying and checking off can be tried.
 final class School {
     static let shared = School()
     private let lock = NSLock()
@@ -157,14 +157,14 @@ final class School {
 
     private func assignment(_ id: Int) -> [String: Any]? {
         let all: [Int: (Int, String, Int?, Double, [String], String, Double?)] = [
-            11: (1, "Lab 4: Synthesis of alum report", 9, 100, ["online_upload", "online_text_entry", "online_url"], "", nil), 12: (1, "Quiz 4: Limiting reagents", 1, 20, ["online_quiz"], "<p>Covers the pre-lab reading.</p>", nil),
-            13: (1, "Lab 3: Titration report", -12, 100, ["online_upload"], "<p>Hand in one PDF.</p>", 92), 14: (1, "Lab 2: Density report", -26, 100, ["online_upload"], "", 87), 15: (1, "Quiz 3", -20, 20, ["online_quiz"], "", 14),
+            11: (1, "Lab 4: Synthesis of alum report", 9, 100, ["online_upload", "online_text_entry", "online_url"], "<p>Write up the synthesis you did in lab. Report your percent yield to three significant figures and explain where the rest of the product went.</p><ul><li>Two pages at most, not counting tables.</li><li>Include one calculation of each kind.</li><li>Compare your crystals with the ones in the <a href='/courses/1/files/42'>crystal growth reference</a>.</li></ul>", nil), 12: (1, "Quiz 4: Limiting reagents", 1, 20, ["online_quiz"], "<p>Covers the pre-lab reading.</p>", nil),
+            13: (1, "Lab 3: Titration report", -12, 100, ["online_upload"], "<p>Submit one PDF.</p>", 92), 14: (1, "Lab 2: Density report", -26, 100, ["online_upload"], "", 87), 15: (1, "Quiz 3", -20, 20, ["online_quiz"], "", 14),
             21: (2, "Problem Set 7", nil, 50, ["online_upload"], "<p>Section 5.2, problems 3 to 18. See <a href='/courses/2/files/45'>worked examples</a>.</p>", nil), 22: (2, "Problem Set 8", nil, 50, ["online_upload"], "", nil), 23: (2, "Problem Set 6", -5, 50, ["online_upload"], "", 45),
             31: (3, "Screening response 5", 5, 10, ["discussion_topic"], "<p>Reply to the prompt, then to two classmates.</p>", nil), 32: (3, "Shot analysis essay", 20, 100, ["online_text_entry", "online_upload"], "<p>Choose one sequence of under two minutes. <a href='https://www.youtube.com/watch?v=aqz-KE-bpKQ'>Example sequence</a></p>", nil),
             41: (4, "Market simulation", 3, 25, ["external_tool"], "<p>Play all five rounds.</p>", nil), 42: (4, "Homework 9", -2, 20, ["online_url"], "", nil)]
         guard let a = all[id] else { return nil }
         var s: [String: Any] = handed[id] ?? ["workflow_state": "unsubmitted", "attempt": NSNull()]
-        if let score = a.6 { s = ["id": id, "score": score, "grade": score.points, "workflow_state": "graded", "submitted_at": at((a.2 ?? 0) - 1, 20, 10), "graded_at": at((a.2 ?? 0) + 3, 9, 0), "posted_at": at((a.2 ?? 0) + 3, 9, 0), "attempt": 1, "submission_type": "online_upload", "attachments": [["id": 46, "display_name": "report.pdf", "url": "https://canvas.example.edu/files/46/download", "size": 88211]]] }
+        if let score = a.6 { s = ["id": id, "score": score, "grade": score.points, "workflow_state": "graded", "grader_id": 101, "submitted_at": at((a.2 ?? 0) - 1, 20, 10), "graded_at": at((a.2 ?? 0) + 3, 9, 0), "posted_at": at((a.2 ?? 0) + 3, 9, 0), "attempt": 1, "submission_type": "online_upload", "attachments": [["id": 46, "display_name": "report.pdf", "url": "https://canvas.example.edu/files/46/download", "size": 88211]]] }
         if id == 42, handed[id] == nil { s["missing"] = true }
         var out: [String: Any] = ["id": id, "course_id": a.0, "name": a.1, "due_at": a.2.map { at($0) as Any } ?? NSNull(), "points_possible": a.3, "submission_types": a.4, "description": a.5, "grading_type": "points", "html_url": "https://canvas.example.edu/courses/\(a.0)/assignments/\(id)", "submission": s, "published": true]
         if a.4 == ["online_quiz"] { out["quiz_id"] = 71 }
@@ -172,13 +172,14 @@ final class School {
         if id == 11 || id == 13 { out["rubric"] = [["id": "_1", "description": "Results", "points": 40, "ratings": [["id": "a", "points": 40, "description": "Complete"], ["id": "b", "points": 25, "description": "Partial"], ["id": "c", "points": 0, "description": "Missing"]]], ["id": "_2", "description": "Discussion of error", "points": 60, "ratings": [["id": "d", "points": 60, "description": "Thorough"], ["id": "e", "points": 35, "description": "Some"], ["id": "f", "points": 0, "description": "None"]]]] }
         if id == 13 { out["peer_reviews"] = true }
         if id == 13 { out["score_statistics"] = ["min": 61, "max": 100, "mean": 84.3] }
-        if id == 11 { out["allowed_extensions"] = ["pdf", "docx"] }
+        if id == 11 { out["allowed_extensions"] = ["pdf", "docx"]; out["allowed_attempts"] = 3; out["lock_at"] = at(12) }
+        if id == 13 { out["allowed_attempts"] = 2; out["lock_at"] = at(-9) }
         return out
     }
     private func assignments(_ course: Int) -> [[String: Any]] { [11, 12, 13, 14, 15, 21, 22, 23, 31, 32, 41, 42].compactMap(assignment).filter { $0["course_id"] as? Int == course } }
 
     private let files: [Int: (Int, String)] = [41: (1, "Lab 4 handout.pdf"), 42: (1, "Crystal growth reference.pdf"), 43: (1, "Solubility table.pdf"), 44: (1, "Sample report.pdf"), 45: (2, "Worked examples 5.2.pdf"), 46: (1, "report.pdf"), 47: (1, "Lab 5 handout.pdf")]
-    private func file(_ id: Int) -> [String: Any] { ["id": id, "display_name": uploads[id] ?? files[id]?.1 ?? "file.pdf", "url": "https://canvas.example.edu/files/\(id)/download", "size": 184_320, "updated_at": at(-10, 9), "content-type": "application/pdf"] }
+    private func file(_ id: Int) -> [String: Any] { ["id": id, "display_name": uploads[id] ?? files[id]?.1 ?? "file.pdf", "url": "https://canvas.example.edu/files/\(id)/download", "size": 96_000 + id * 7_919 % 400_000 * 4, "updated_at": at(-10, 9), "content-type": "application/pdf"] }
 
     private func page(_ slug: String) -> [String: Any]? {
         let all = ["home": ("Welcome", "<h2>General Chemistry Lab</h2><p>Goggles stay on until everyone has finished.</p><p><a href='/courses/1/pages/lab-4'>Lab 4</a><br><a href='/courses/1/pages/report-guidelines'>Report guidelines</a></p>"),
@@ -248,7 +249,7 @@ final class School {
         case "assignments":
             guard let a = n.dropFirst().first else { return assignments(id) }
             guard var x = assignment(a) else { return nil }
-            if rest.contains("submissions") { var s = x["submission"] as! [String: Any]; s["submission_comments"] = (a == 13 ? [["id": 1, "comment": "Good error analysis. Check your significant figures in table 2.", "author_name": "Dr. Okafor", "created_at": at(-9, 9)]] : []) + (a == 11 ? comments : []); if a == 13 { s["rubric_assessment"] = ["_1": ["points": 40, "rating_id": "a"], "_2": ["points": 52, "comments": "Say how large the effect was."]] }; return s }
+            if rest.contains("submissions") { var s = x["submission"] as! [String: Any]; s["submission_comments"] = (a == 13 ? [["id": 1, "comment": "Good error analysis. Check your significant figures in table 2.", "author_id": 101, "author_name": "Dr. Okafor", "created_at": at(-9, 9)]] : []) + (a == 11 ? comments : []); if a == 13 { s["rubric_assessment"] = ["_1": ["points": 40, "rating_id": "a"], "_2": ["points": 52, "comments": "Say how large the effect was."]] }; return s }
             x["submission"] = x["submission"]; return x
         case "pages": return rest.count > 1 ? page(rest[1]) : id == 1 ? ["home", "lab-4", "report-guidelines"].compactMap(page) : []
         case "front_page": return id == 1 ? page("home") : nil
@@ -261,6 +262,7 @@ final class School {
         case "quizzes" where rest.last == "submissions": return quizSession()
         case "quizzes" where rest.last == "submission_html": return nil
         case "quizzes": let q: [String: Any] = ["id": 71, "title": "Quiz 4: Limiting reagents", "due_at": at(1), "question_count": 10, "points_possible": 20, "time_limit": 30, "allowed_attempts": 1, "description": "<p>Covers the pre-lab reading.</p>"]; return rest.count > 1 ? q : id == 1 ? [q] : []
+        case "files": return files.filter { $0.value.0 == id }.keys.sorted().map(file)
         case "folders": return ["id": 1, "name": "course files"]
         case "conferences": return ["conferences": [["id": 5, "title": "Exam review", "started_at": at(0, 8), "join_url": "/courses/1/conferences/5/join"], ["id": 4, "title": "Pre-lab talk", "started_at": at(-7, 8), "ended_at": at(-7, 9), "recordings": [["title": "Pre-lab talk", "playback_url": "https://example.edu/rec", "duration_minutes": 42]]]]]
         case "groups" where !query.contains("only_own"): return [["id": 9, "name": "Lab bench 6", "members_count": 3], ["id": 10, "name": "Lab bench 7", "members_count": 2, "max_membership": 4, "join_level": "parent_context_auto_join", "permissions": ["join": true]], ["id": 11, "name": "Lab bench 8", "members_count": 4, "max_membership": 4, "permissions": ["join": true]]]

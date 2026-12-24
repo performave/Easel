@@ -11,17 +11,29 @@ extension Date {
     /// The day a deadline has to be met on.
     var dueDay: Date { isMidnight ? addingTimeInterval(-60) : self }
 
-    /// "Today, 5:00 PM", "Fri, April 3", "Thu, midnight". Lists leave out the time only when it is the end of that day.
+    /// "Today, 5:00 PM", "Fri, Apr 3, 11:59 PM", "Thu, Apr 2, midnight". Always with its time.
     var due: String {
-        let day = dueDay, days = calendar.dateComponents([.day], from: Date.now.midnight, to: day.midnight).day ?? 0
-        let when = endsDay ? "" : ", " + (isMidnight ? "midnight" : time)
+        let days = calendar.dateComponents([.day], from: Date.now.midnight, to: dueDay.midnight).day ?? 0
+        let when = ", " + (isMidnight ? "midnight" : time)
         switch days {
         case 0: return (isMidnight ? "Tonight" : "Today") + when
         case 1: return "Tomorrow" + when
         case -1: return "Yesterday" + when
-        case 2...6: return day.formatted(.dateTime.weekday(.abbreviated)) + when
-        default: return abs(days) < 150 ? day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + when : day.formatted(.dateTime.month(.abbreviated).day().year())
+        default: return dueShort
         }
+    }
+    /// "Sat, Jan 2, 11:59 PM", with the year only when it isn't this one or the next few months.
+    var dueShort: String {
+        let day = dueDay, far = abs(day.timeIntervalSinceNow) > 200 * 86400
+        return (far ? day.formatted(.dateTime.month(.abbreviated).day().year()) : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) + ", " + (isMidnight ? "midnight" : time)
+    }
+    /// The time work is due, with midnight in words.
+    var clockTime: String { isMidnight ? "midnight" : time }
+    /// "In 9 days", "Tomorrow", "In 3 hours", "2 days ago".
+    var left: String {
+        let days = calendar.dateComponents([.day], from: Date.now.midnight, to: dueDay.midnight).day ?? 0, minutes = Int(timeIntervalSinceNow / 60)
+        if minutes < 0 { return minutes > -60 ? "\(count(max(1, -minutes), "minute")) ago" : days == 0 ? "\(count(-minutes / 60, "hour")) ago" : days == -1 ? "Yesterday" : "\(-days) days ago" }
+        return minutes < 60 ? "In \(count(max(1, minutes), "minute"))" : days == 0 ? "In \(count(minutes / 60, "hour"))" : days == 1 ? "Tomorrow" : "In \(days) days"
     }
     /// A deadline in full, always with its time.
     var dueFull: String { dueDay.formatted(.dateTime.weekday(.wide).month(.wide).day()) + ", " + (isMidnight ? "midnight" : time) }
@@ -30,8 +42,8 @@ extension Date {
     var ago: String {
         let days = calendar.dateComponents([.day], from: midnight, to: Date.now.midnight).day ?? 0
         if days == 0 { return time }
-        if days == 1 { return "Yesterday" }
-        if days < 7, days > 0 { return formatted(.dateTime.weekday(.wide)) }
+        if days == 1 { return "Yesterday, \(time)" }
+        if days < 7, days > 0 { return formatted(.dateTime.weekday(.abbreviated)) + ", \(time)" }
         return calendar.isDate(self, equalTo: .now, toGranularity: .year) ? formatted(.dateTime.month(.abbreviated).day()) : formatted(.dateTime.month(.abbreviated).day().year())
     }
 }
@@ -41,3 +53,8 @@ extension Double {
 }
 
 func count(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : many ?? one + "s")" }
+extension String {
+    /// "tomorrow, 5:00 PM", for the middle of a line. Weekdays and months keep their capital.
+    var lowerDay: String { ["Today", "Tomorrow", "Yesterday"].contains { hasPrefix($0) } ? prefix(1).lowercased() + dropFirst() : self }
+}
+func count(_ n: Double, _ one: String) -> String { "\(n.points) \(n == 1 ? one : one + "s")" }

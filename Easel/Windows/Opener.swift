@@ -4,15 +4,13 @@ import Observation
 /// What a window was opened to show. Two windows on one course are two tickets.
 struct Ticket: Codable, Hashable { var route: Route; var id = UUID() }
 
-/// One per window. Holds that window's own layout and decides where something opens: beside
-/// what you were reading, in this window, or in one of its own when ⌘ is held.
+/// One per window. Holds that window's own layout and decides where something opens: things to
+/// read go beside the page, places and work fill the window, and ⌘ gives either a window of its own.
 @MainActor @Observable
 final class Opener {
     enum Kind { case main, single }
     let kind: Kind
     var route: Route { didSet { library?.track(self) } }
-    /// What to scroll to and light up, bumped on every open so asking twice works twice.
-    private(set) var reveal: (item: Item, tick: Int)?
     private(set) var trail: [Route] = []
     var searching = false
     var renaming: Course?
@@ -33,19 +31,24 @@ final class Opener {
     func enter(_ w: Workspace) {
         guard let desk = library?.desk else { return }
         if widths.isEmpty { widths = desk.saved.widths.mapValues { CGFloat($0) } }
-        if rows[w.id] == nil, let row = desk.columns(w, scope: scope) ?? desk.columns(w, scope: "") { rows[w.id] = row }
+        if rows[w.id] == nil, let row = desk.columns(w, scope: scope) ?? desk.columns(w, scope: "") { rows[w.id] = row.filter { ![.assignment, .submission, .draft, .quiz].contains($0.kind) } }
         if sections[w.context] == nil, let s = desk.section(w.context, scope: scope) ?? desk.section(w.context, scope: "") { sections[w.context] = s }
     }
     func started(_ w: Workspace) -> Bool { rows[w.id] != nil }
     func columns(_ w: Workspace) -> [Item] { rows[w.id] ?? [] }
     func setColumns(_ w: Workspace, _ items: [Item]) { rows[w.id] = items; library?.desk.setColumns(w, scope: scope, items) }
-    func take(_ item: Item, from w: Workspace) { setColumns(w, columns(w).filter { $0 != item }) }
-    /// Puts an item in the row, after `neighbor` or right beside the list. Does nothing when it is there already.
+    /// Closes a tab. The one next to it comes forward.
+    func take(_ item: Item, from w: Workspace) {
+        let row = columns(w), left = row.filter { $0 != item }
+        if let i = row.firstIndex(of: item), !left.isEmpty, fronts[w.id] ?? row.last?.id == item.id { fronts[w.id] = left[min(i, left.count - 1)].id }
+        setColumns(w, left)
+    }
+    /// Adds a tab, after `neighbor` or at the end. Does nothing when it is there already.
     func place(_ item: Item, in w: Workspace, after neighbor: Item? = nil) {
         enter(w)
         var row = columns(w)
         guard !row.contains(item) else { return }
-        row.insert(item, at: neighbor.flatMap(row.firstIndex(of:)).map { $0 + 1 } ?? 0)
+        row.insert(item, at: neighbor.flatMap(row.firstIndex(of:)).map { $0 + 1 } ?? row.count)
         setColumns(w, row)
     }
     func section(_ context: String) -> Section? { sections[context] }
@@ -56,11 +59,15 @@ final class Opener {
 
     // MARK: Going places
 
-    var workspace: Workspace? { if case .workspace(let w) = route { w } else { nil } }
+    /// The assignment, course or group on screen, whether on its page or doing something inside it.
+    var workspace: Workspace? { switch route { case .workspace(let w), .page(let w, _): w; default: nil } }
+    /// The draft or quiz filling the window.
+    var doing: Item? { if case .page(_, let item) = route { item } else { nil } }
 
     /// Opens a window. A page already in a window of its own comes forward; courses and lists can have several.
     func openWindow(_ to: Route) {
-        if case .item = to, library?.raise(to) == true { return }
+        switch to { case .item, .page: if library?.raise(to) == true { return }; default: break }
+        if Tiler.landing == nil, let window { Tiler.landing = Tiler.spot(beside: window, to) }
         present?(Ticket(route: to))
     }
 
@@ -69,19 +76,31 @@ final class Opener {
         guard to != route else { return }
         trail.append(route)
         if trail.count > 50 { trail.removeFirst() }
-        if case .workspace(let w) = to { enter(w); library?.desk.keepOpen(w) }
         route = to
+        if let w = workspace { enter(w); library?.desk.keepOpen(w) }
     }
     func back() { if let last = trail.popLast() { route = last } }
 
     func open(_ item: Item, from source: Item? = nil, apart: Bool? = nil) {
         guard let library else { return }
-        if item.kind == .assignment, workspace?.assignment != item.number || workspace?.context != item.context {
-            go(.workspace(.init(context: item.context, assignment: item.number, title: item.title)), apart: apart); return
-        }
+        let apart = apart ?? NSEvent.modifierFlags.contains(.command)
         if item.kind == .web, item.context.isEmpty, let host = URL(string: item.ref)?.host(), host == library.domain, let id = item.ref.firstMatch(of: /\/modules\/items\/(\d+)/)?.1, let course = item.ref.firstMatch(of: /\/courses\/(\d+)/)?.1,
            let found = library.query(API.modules(Int(course) ?? 0)).value?.flatMap({ $0.items ?? [] }).first(where: { String($0.id) == id }), let real = Materials.item(found, "courses/\(course)", library.domain), real != item { open(real, from: source, apart: apart); return }
-        if apart ?? NSEvent.modifierFlags.contains(.command) { detach(item); return }
+        switch item.kind {
+        case .assignment, .submission:
+            // The work, its grade and what was said about it are one page.
+            let known = library.query(API.assignment(item.course ?? 0, item.number)).value?.title
+            go(.workspace(.init(context: item.context, assignment: item.number, title: known ?? (item.kind == .submission && item.title == "Submission" ? "Assignment" : item.title))), apart: apart); return
+        case .draft:
+            let to = Route.page(.init(context: item.context, assignment: item.number, title: library.query(API.assignment(item.course ?? 0, item.number)).value?.title ?? "Assignment"), item)
+            apart ? popOut(to) : go(to, apart: false); return
+        case .quiz:
+            let here = workspace.flatMap { $0.context == item.context ? $0 : nil } ?? Workspace(context: item.context, assignment: nil, title: library.name(item.context)), to = Route.page(here, item)
+            if !apart, library.raise(to) { return }
+            apart ? popOut(to) : go(to, apart: false); return
+        default: break
+        }
+        if apart { detach(item); return }
         if let w = workspace {
             place(item, in: w, after: source)
             show(item)
@@ -95,22 +114,33 @@ final class Opener {
         } else { openWindow(.item(item)) }
     }
 
-    /// A page has one place: giving it a window takes it out of the row, and remembers which.
+    /// A page has one place: giving it a window closes its tab, and remembers where it was.
     func detach(_ item: Item) {
         if let w = workspace { library?.origin[item.id] = w; withAnimation(.snappy(duration: 0.25)) { if columns(w).contains(item) { take(item, from: w) } } }
         openWindow(.item(item))
     }
 
-    func show(_ item: Item) { current = item.id; reveal = (item, (reveal?.tick ?? 0) + 1) }
+    /// Gives what fills this window a window of its own. A draft or quiz moves there, so it is never open twice.
+    func popOut(_ to: Route? = nil) {
+        let to = to ?? route
+        if case .page(let w, _) = to, route == to { if let last = trail.last, last == .workspace(w) { back() } else { route = .workspace(w) } }
+        openWindow(to)
+    }
+
+    func show(_ item: Item) { current = item.id }
+    /// Done with what fills the window, so back to the page it belongs to.
+    func doneDoing() { guard case .page(let w, _) = route else { return }; if trail.last == .workspace(w) { back() } else { route = .workspace(w) } }
 
     // MARK: The keyboard
 
-    /// The column last clicked or moved to.
-    var current: String?
+    /// The tab in front beside the page, kept for each course and assignment.
+    private var fronts: [String: String] = [:]
+    var current: String? {
+        get { workspace.flatMap { w in let row = columns(w); return row.first { $0.id == fronts[w.id] }?.id ?? row.last?.id } }
+        set { if let w = workspace { fronts[w.id] = newValue } }
+    }
     /// The sections of the course on screen, in order.
     @ObservationIgnored var tabs: [Section] = []
-    /// Set while the assignment's own column is scrolled out of sight.
-    var listHidden = false
     func step(_ by: Int) {
         guard let w = workspace else { return }
         let row = columns(w); guard !row.isEmpty else { return }
@@ -125,9 +155,8 @@ final class Opener {
     var currentItem: Item? { workspace.flatMap { columns($0).first { $0.id == current } } }
     /// Closes the page in use. False when there is none, so the window can close instead.
     func closeCurrent() -> Bool {
-        guard let w = workspace, let item = currentItem, let i = columns(w).firstIndex(of: item) else { return false }
-        withAnimation(.snappy(duration: 0.25)) { take(item, from: w) }
-        let left = columns(w); current = left.isEmpty ? nil : left[min(i, left.count - 1)].id
+        guard let w = workspace, let item = currentItem else { return false }
+        withAnimation(.snappy(duration: 0.2)) { take(item, from: w) }
         return true
     }
     func nextTab(_ by: Int) {
@@ -199,7 +228,16 @@ enum Tiler {
         }
     }
 
-    /// Where the next window should appear, set when a column is pulled out of the strip.
+    /// Room for a new window: to the right of this one, to the left, or just off its corner.
+    static func spot(beside window: NSWindow, _ to: Route) -> (at: NSPoint, size: NSSize) {
+        let area = (window.screen ?? .main)?.visibleFrame ?? window.frame, me = window.frame
+        let wide: CGFloat = switch to { case .item(let i): min(max(560, i.width), 860); case .compose: 640; case .workspace, .page: 880; default: 1040 }
+        let size = NSSize(width: min(wide, area.width), height: { if case .compose = to { min(640, area.height) } else { min(860, area.height) } }())
+        let x = me.maxX + gap + size.width <= area.maxX ? me.maxX + gap : me.minX - gap - size.width >= area.minX ? me.minX - gap - size.width : me.minX + 44
+        return (NSPoint(x: x + 90, y: (x == me.minX + 44 ? me.maxY - 44 : me.maxY) - 20), size)
+    }
+
+    /// Where the next window should appear, set when a tab is pulled out.
     static var landing: (at: NSPoint, size: NSSize)?
 }
 

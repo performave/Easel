@@ -136,10 +136,22 @@ struct CalendarView: View {
                 Spacer(minLength: 0)
                 if !m.allDay { Text(m.date.formatted(.dateTime.hour(.defaultDigits(amPM: .narrow)))).font(.geist(11)).fixedSize() }
             }.padding(.horizontal, 4).frame(height: 21).background(m.todo != nil ? Color.tray : library.color(m.context).opacity(m.own ? 0 : m.done ? 0.06 : 0.16), in: .rect(cornerRadius: 5)).overlay { if m.own { RoundedRectangle(cornerRadius: 5).strokeBorder(library.color(m.context).opacity(0.6), style: .init(lineWidth: 1, dash: [3, 2])) } }.contentShape(.rect)
-        }.buttonStyle(.plain).help("\(m.title)\n\(m.todo != nil ? "To-do" : library.name(m.context))\(m.allDay ? "" : ", \(m.date.time)")\(m.missing ? "\nMissing" : m.own ? "\nYour own date" : "")")
+        }.buttonStyle(.plain).help([m.title, m.todo != nil ? "To-do" : library.name(m.context), when(m), standing(m)].filter { !$0.isEmpty }.joined(separator: "\n")).contextMenu { if let a = m.assignment { Button("Open in a new window") { opener.go(.workspace(.init(context: m.context, assignment: a.id, title: a.title)), apart: true) } } }
     }
     private func open(_ m: Mark) {
         if let t = m.todo { todo = t } else if let a = m.assignment { opener.go(.workspace(.init(context: m.context, assignment: a.id, title: a.title))) } else { editing = Edit(event: m.event, day: m.date.midnight) }
+    }
+
+    /// "Due 11:59 PM", "1:25 PM to 4:25 PM".
+    private func when(_ m: Mark) -> String {
+        if let a = m.assignment { return (m.own ? "Your date, " : "Due ") + ((m.own ? m.date : a.dueAt) ?? m.date).clockTime }
+        if m.allDay { return "All day" }
+        return m.end.map { $0 > m.date ? "\(m.date.time) to \($0.time)" : m.date.time } ?? m.date.time
+    }
+    private func standing(_ m: Mark) -> String {
+        guard let a = m.assignment else { return "" }
+        let state = m.missing ? "missing" : a.submission?.submittedAt != nil ? "submitted" : m.done ? "done" : nil
+        let line = [a.pointsPossible.map { count($0, "point") }, state].compactMap { $0 }.joined(separator: ", "); return line.prefix(1).uppercased() + line.dropFirst()
     }
 
     // MARK: Week
@@ -203,9 +215,9 @@ struct CalendarView: View {
                     Tray(d.formatted(.dateTime.weekday(.wide).month(.wide).day())) {
                         Rows(all[d]!) { m in
                             Button { open(m) } label: {
-                                HStack(spacing: 12) { ContextMark(context: m.context, size: 20); VStack(alignment: .leading, spacing: 1) { Text(m.title).foregroundStyle(Color.ink).strikethrough(m.done).lineLimit(1); Text([m.todo != nil ? "To-do" : library.name(m.context), m.event?.locationName].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")).font(.geist(13)).lineLimit(1) }; Spacer(); Text(m.missing ? "Missing" : m.own ? "Your date" : m.allDay ? (m.assignment == nil ? "All day" : "Due") : m.end.map { $0 > m.date ? "\(m.date.time) to \($0.time)" : m.date.time } ?? m.date.time).foregroundStyle(m.missing ? Color.late : Color.second) }
+                                HStack(spacing: 12) { ContextMark(context: m.context, size: 20); VStack(alignment: .leading, spacing: 1) { Text(m.title).font(.geist(14, .medium)).foregroundStyle(Color.ink).lineLimit(1); Text([m.todo != nil ? "To-do" : library.name(m.context), m.event?.locationName].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")).font(.geist(13)).lineLimit(1) }; Spacer(); Ending(top: when(m), under: standing(m), tone: m.missing ? .late : .ink); if m.assignment != nil { Color.clear.frame(width: 26, height: 1) } }
                                     .padding(.horizontal, 14).frame(height: 54).rowHover(radius: 0)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).overlay(alignment: .trailing) { if let a = m.assignment { ApartButton { opener.go(.workspace(.init(context: m.context, assignment: a.id, title: a.title)), apart: true) }.padding(.trailing, 8) } }
                         }
                     }
                 }

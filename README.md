@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.webp" alt="" width="128">
+
 # Easel
 
 **A native Mac app for Canvas, built around the thing you are working on.**
@@ -13,12 +15,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img src="docs/images/hero-light.webp" alt="A lab report in Easel: its files on the left, a draft in the middle and the handout on the right" width="100%">
+  <img src="docs/images/hero-light.webp" alt="A lab report being written in Easel, with the handout open beside it" width="100%">
 </picture>
 
 </div>
 
-One lab report in Canvas can mean a tab for the assignment, one for the module, one for the handout, one for the rubric and one for the upload page. Easel gathers all of it into one row, so you can write with the handout open beside you and hand in from the same place.
+One lab report in Canvas can mean a tab for the assignment, one for the module, one for the handout, one for the rubric and one for the upload page. Easel puts all of it on one page, so you can write with the handout open beside you and submit from the same place.
 
 ## Install
 
@@ -32,11 +34,15 @@ Releases are signed but not notarized by Apple, so the Homebrew cask clears the 
 
 ## What it does
 
-### Everything for an assignment, side by side
+### Everything for an assignment, on one page
 
-<img src="docs/images/demo.webp" alt="Opening a lab from Home, then its handout, then writing the draft beside it" width="100%">
+<img src="docs/images/demo.webp" alt="Opening a lab from Home, then a reference from its instructions, then writing the draft beside it" width="100%">
 
-Open an assignment and its instructions, rubric and every file it depends on are listed on the left. What you open sits beside what you were already reading.
+An assignment shows when it is due and when it closes, what it is worth, how many attempts are left, its instructions, its rubric, and every file it depends on. What you open sits beside the page in tabs, and stays there while you write.
+
+<img src="docs/images/graded.webp" alt="A graded lab: the score against the class, the instructor's comment, and the rubric" width="100%">
+
+Once it is graded, the score, the class's range, your instructor's comments and the rubric come first.
 
 ### What is due, across every course
 
@@ -65,7 +71,7 @@ Also: discussions, peer reviews, group work, grades with what-if scores, modules
 
 <img src="docs/images/windows.webp" alt="The calendar, a handout and the report guidelines tiled as three windows" width="100%">
 
-Any page, assignment or course can have its own window. ⌘-click a link, or pull a page down out of the row.
+Any page, assignment or course can have its own window. Use the arrow beside it, ⌘-click it, or drag its tab out.
 
 | Shortcut | Arranges Easel's windows |
 |---|---|

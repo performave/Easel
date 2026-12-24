@@ -24,7 +24,7 @@ struct HTMLView: View {
     @State private var height: CGFloat = 24
 
     var body: some View {
-        HTMLSurface(html: Self.document(html, padding: padding), base: URL(string: "\(origin(library.domain))/"), fits: fits, height: $height, thumb: fits ? nil : source) { url, text, apart in
+        HTMLSurface(html: Self.document(html, padding: padding), base: URL(string: "\(origin(library.domain))/"), fits: fits, height: $height) { url, text, apart in
             if url.scheme == "easel" { onAction(url); return }
             if let item = CanvasLink.item(url.absoluteString, title: text, domain: library.domain) { opener.open(item, from: source, apart: apart) }
             else { NSWorkspace.shared.open(url) }
@@ -95,7 +95,6 @@ private struct HTMLSurface: NSViewRepresentable {
     var base: URL?
     var fits: Bool
     @Binding var height: CGFloat
-    var thumb: Item?
     var onLink: (URL, String, Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -151,7 +150,7 @@ private struct HTMLSurface: NSViewRepresentable {
             parent.onLink(url, "", action.modifierFlags.contains(.command))
             return .cancel
         }
-        func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { ready = true; if let item = parent.thumb { Thumbs.shared.take(from: view, for: item) } }
+        func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { ready = true; }
     }
 }
 
@@ -193,9 +192,6 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     func go(_ address: String) { failed = false; if let url = URL(string: address) { view.load(URLRequest(url: url)) } }
 
-    func webView(_ v: WKWebView, didFinish navigation: WKNavigation!) {
-        if let item { Task { try? await Task.sleep(for: .seconds(1)); Thumbs.shared.take(from: v, for: item) } }
-    }
     func webView(_ v: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let code = (error as NSError).code
         if code != NSURLErrorCancelled, code != 102 { failed = true }
@@ -248,19 +244,4 @@ struct WebSurface: NSViewRepresentable {
     var page: WebPage
     func makeNSView(context: Context) -> WKWebView { page.view }
     func updateNSView(_ view: WKWebView, context: Context) {}
-}
-
-/// Small pictures of what is open, for the strip's map and overview.
-@MainActor @Observable
-final class Thumbs {
-    static let shared = Thumbs()
-    private(set) var pictures: [String: NSImage] = [:]
-    func set(_ image: NSImage?, for item: Item) { if let image { pictures[item.id] = image } }
-    func take(from view: WKWebView, for item: Item) {
-        guard view.bounds.width > 40, view.bounds.height > 40 else { return }
-        let setup = WKSnapshotConfiguration()
-        setup.rect = CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, view.bounds.width * 1.3))
-        setup.snapshotWidth = 440
-        view.takeSnapshot(with: setup) { image, _ in Thumbs.shared.set(image, for: item) }
-    }
 }
