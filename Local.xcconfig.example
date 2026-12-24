@@ -1,0 +1,7 @@
+// Your own signing settings. Copy to Local.xcconfig, which is not checked in.
+//
+// Use the full name `security find-identity -v -p codesigning` prints: with more than one
+// certificate, "Apple Development" alone may pick somebody else's.
+CODE_SIGN_IDENTITY = Apple Development: you@example.com (XXXXXXXXXX)
+// The certificate's OU, which is not the code in its name. Xcode, Settings, Accounts shows it.
+DEVELOPMENT_TEAM = XXXXXXXXXX

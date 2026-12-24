@@ -2,21 +2,20 @@ name: Easel
 options:
   bundleIdPrefix: com.performave
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
   createIntermediateGroups: true
+# Who signs is each developer's own business: see Signing.xcconfig.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     PRODUCT_BUNDLE_IDENTIFIER: com.performave.easel
-    GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
-    CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: "-"
-    CODE_SIGNING_REQUIRED: NO
     ENABLE_HARDENED_RUNTIME: NO
-    DEVELOPMENT_TEAM: ""
 targets:
   Easel:
     type: application
@@ -27,5 +26,12 @@ targets:
       path: Easel/Info.plist
       properties:
         CFBundleDisplayName: Easel
-        LSMinimumSystemVersion: "14.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "15.0"
         NSHighResolutionCapable: true
+        ATSApplicationFontsPath: .
+        NSCameraUsageDescription: Easel uses the camera when you record a video for an assignment.
+        NSMicrophoneUsageDescription: Easel uses the microphone when you record audio or video for an assignment.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true

@@ -1,0 +1,10 @@
+// How builds are signed. With nothing else set, a build is signed for this Mac only ("ad hoc").
+//
+// To sign with your own certificate, copy Local.xcconfig.example to Local.xcconfig. A free Apple
+// account's Apple Development certificate is enough. It keeps the Keychain from asking again after
+// every build, since macOS then knows each build comes from the same person.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

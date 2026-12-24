@@ -2,10 +2,8 @@ import Foundation
 import Observation
 import WebKit
 
-/// Owns authentication state for the whole app: bootstraps a stored session on
-/// launch, drives the SSO web-login flow, and tears everything down on logout.
-/// This is the SwiftUI/native counterpart to the Rust `auth` module + the React
-/// `useAuthStore`.
+/// Who is signed in. Restores the last session at launch, runs the school's own sign-in,
+/// and asks again when Canvas ends the session, without losing what is open.
 @MainActor
 @Observable
 final class AuthManager {
@@ -13,118 +11,108 @@ final class AuthManager {
 
     private(set) var status: Status = .unknown
     private(set) var domain: String?
-
-    /// Non-nil while the SSO web window should be presented. Bound to a sheet.
     var pendingLogin: LoginRequest?
+    /// Set when a session ran out mid-use: sign-in appears over the app instead of replacing it.
+    var renewing = false
 
     private let client = CanvasClient.shared
+    private var started = false
 
-    struct LoginRequest: Identifiable {
-        let id = UUID()
-        let domain: String
-    }
+    struct LoginRequest: Identifiable { let id = UUID(); let domain: String }
 
     enum LoginError: LocalizedError {
-        case invalidDomain
-        case incomplete
-
+        case invalidDomain, incomplete
         var errorDescription: String? {
             switch self {
-            case .invalidDomain: return "That doesn't look like a valid Canvas domain."
-            case .incomplete: return "Login didn't complete. Please try again."
+            case .invalidDomain: "That doesn’t look like a Canvas address."
+            case .incomplete: "Sign-in didn’t finish. Try again."
             }
         }
     }
 
-    /// Load any persisted session and seed the network client. Called once at startup.
-    func bootstrap() async {
-        // Flip back to the login screen whenever a live request hits a 401, even
-        // if that happens long after launch.
-        await client.setSessionExpiredHandler { [weak self] in
-            await self?.sessionExpired()
-        }
-
-        guard let session = SessionStore.load() else {
-            status = .unauthenticated
+    func bootstrap(_ library: Library) async {
+        guard !started else { return }
+        started = true
+        await client.setSessionExpiredHandler { [weak self] in await self?.sessionExpired() }
+        #if DEBUG
+        if Demo.on {
+            if ProcessInfo.processInfo.arguments.contains("-signedout") {
+                status = .unauthenticated
+                #if DEBUG
+                Task { await DemoScript.run() }
+                #endif
+                return
+            }
+            let session = Demo.live?.session ?? Demo.session
+            await client.seed(session)
+            await WebCookies.share()
+            domain = session.domain; status = .authenticated
+            await library.start(domain: session.domain)
             return
         }
-
+        #endif
+        guard let session = SessionStore.load() else { status = .unauthenticated; return }
         await client.seed(session)
         domain = session.domain
-
-        // The stored cookies can be invalidated server-side while the app is
-        // closed, so don't trust them blindly: confirm with Canvas before
-        // showing the authenticated shell. A network failure (throw) is treated
-        // optimistically as authenticated so we don't punt people to login when
-        // they're merely offline; a clean 401 (false) means the token is dead.
-        do {
-            if try await client.validateSession() {
-                status = .authenticated
-            } else {
-                SessionStore.clear()
-                await client.clear()
-                domain = nil
-                status = .unauthenticated
-            }
-        } catch {
-            status = .authenticated
-        }
+        library.domain = session.domain
+        // Cookies can die while the app is closed. Offline still opens, on what was last read.
+        if (try? await client.validateSession()) == false { status = .unauthenticated; pendingLogin = LoginRequest(domain: session.domain); return }
+        await WebCookies.share()
+        status = .authenticated
+        await library.start(domain: session.domain)
     }
 
-    /// Begin SSO for `rawDomain`. Presents the login web view; completion is
-    /// delivered back through `completeLogin`.
-    func startLogin(domain rawDomain: String) throws {
-        let normalized = try Self.normalizeDomain(rawDomain)
-        pendingLogin = LoginRequest(domain: normalized)
-    }
+    func startLogin(domain raw: String) throws { pendingLogin = LoginRequest(domain: try Self.normalizeDomain(raw)) }
 
-    func cancelLogin() {
-        pendingLogin = nil
-    }
+    func cancelLogin() { pendingLogin = nil; renewing = false }
 
-    /// Finalize a successful harvest: persist, seed cookies, flip to authenticated.
-    func completeLogin(_ session: Session) async throws {
+    /// False when Canvas doesn't know this session as anyone yet.
+    func completeLogin(_ session: Session, _ library: Library) async throws -> Bool {
         guard session.hasSessionCookie else { throw LoginError.incomplete }
-        try SessionStore.save(session)
         await client.seed(session)
+        if (try? await client.validateSession()) == false { return false }
+        try SessionStore.save(session)
+        let back = status == .authenticated
         domain = session.domain
         status = .authenticated
         pendingLogin = nil
+        renewing = false
+        await library.start(domain: session.domain)
+        // Whatever was on screen when the session ended gets another go.
+        if back { await library.refreshAll() }
+        return true
     }
 
-    /// Called by views when an API call reports the session is no longer valid.
-    func sessionExpired() async {
-        await logout()
-    }
+    private func sessionExpired() { if status == .authenticated, !renewing { renewing = true } }
 
-    func logout() async {
-        await client.post("/logout")
+    func logout(_ library: Library) async {
+        try? await client.send("DELETE", "/logout")
         await client.clear()
         SessionStore.clear()
         await Self.clearWebData()
+        library.desk.close()
+        library.reset()
+        Materials.forget()
         domain = nil
         status = .unauthenticated
     }
 
-    // MARK: - Helpers
-
-    static func normalizeDomain(_ input: String) throws -> String {
-        var trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        for prefix in ["https://", "http://"] where trimmed.hasPrefix(prefix) {
-            trimmed.removeFirst(prefix.count)
-        }
-        while trimmed.hasSuffix("/") { trimmed.removeLast() }
-        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains(" "), trimmed.contains(".") else {
-            throw LoginError.invalidDomain
-        }
-        return trimmed
+    /// Canvas renews its cookies as they are used, so keep the newest.
+    static func keep() async {
+        guard !Demo.on, let session = await CanvasClient.shared.current(), session != SessionStore.load() else { return }
+        try? SessionStore.save(session)
     }
 
-    /// Wipe WKWebView caches/cookies so a logout also signs the user out of the
-    /// SSO IdP's cached session (e.g. Shibboleth) on next login.
+    static func normalizeDomain(_ input: String) throws -> String {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["https://", "http://"] where text.hasPrefix(prefix) { text.removeFirst(prefix.count) }
+        text = text.split(separator: "/").first.map(String.init) ?? ""
+        guard text.contains("."), !text.contains(" ") else { throw LoginError.invalidDomain }
+        return text
+    }
+
+    /// Signing out also ends the school's own remembered sign-in.
     static func clearWebData() async {
-        let store = WKWebsiteDataStore.default()
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        await store.removeData(ofTypes: types, modifiedSince: .distantPast)
+        await WebCookies.store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 }

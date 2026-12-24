@@ -8,7 +8,15 @@ enum SessionStore {
     private static let service = "com.performave.easel"
     private static let account = "canvas-session"
 
+    #if DEBUG
+    /// Test runs never read or write the Keychain.
+    nonisolated(unsafe) private static var kept: Session?
+    #endif
+
     static func save(_ session: Session) throws {
+        #if DEBUG
+        if Demo.on { kept = session; return }
+        #endif
         let data = try JSONEncoder().encode(session)
 
         // Upsert: delete any existing item, then add fresh. Avoids the
@@ -29,6 +37,9 @@ enum SessionStore {
     }
 
     static func load() -> Session? {
+        #if DEBUG
+        if Demo.on { return kept }
+        #endif
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -43,6 +54,9 @@ enum SessionStore {
     }
 
     static func clear() {
+        #if DEBUG
+        if Demo.on { kept = nil; return }
+        #endif
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

@@ -7,8 +7,8 @@ import WebKit
 /// this is the native equivalent of the Rust `begin_login` cookie harvest.
 struct LoginWebView: NSViewRepresentable {
     let domain: String
-    /// Called exactly once with the harvested session, or an error on failure.
-    let onComplete: (Result<Session, Error>) -> Void
+    /// Called with a session that might be signed in; answers whether Canvas says it is. Also told when the page can't be reached.
+    let onComplete: (Result<Session, Error>) async -> Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator(domain: domain, onComplete: onComplete)
@@ -17,10 +17,10 @@ struct LoginWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         // Persistent store so the SSO IdP cookies survive; logout wipes it.
-        config.websiteDataStore = .default()
+        config.websiteDataStore = WebCookies.store
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
-        if let url = URL(string: "https://\(domain)/login") {
+        if let url = URL(string: "\(origin(domain))/login") {
             webView.load(URLRequest(url: url))
         }
         return webView
@@ -30,33 +30,41 @@ struct LoginWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         private let domain: String
-        private let onComplete: (Result<Session, Error>) -> Void
+        private let onComplete: (Result<Session, Error>) async -> Bool
         private var finished = false
 
-        init(domain: String, onComplete: @escaping (Result<Session, Error>) -> Void) {
+        init(domain: String, onComplete: @escaping (Result<Session, Error>) async -> Bool) {
             self.domain = domain
             self.onComplete = onComplete
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard !finished, let url = webView.url, url.host == domain else { return }
+        /// As soon as Canvas answers with a page. Waiting for all of its dashboard to load would only keep people looking at it.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            guard !finished, let url = webView.url, let host = url.host() else { return }
             // Canvas lands you at "/" (or "/?login_success=1") after SSO; the
             // "/login" form is where we started, so keep waiting on it.
             let path = url.path
             if path == "/login" || path.hasPrefix("/login/") { return }
-            harvestCookies(from: webView)
+            // Some schools answer at one address and move you to another. Only Canvas sets its session cookie, so that decides.
+            harvestCookies(from: webView, host: host)
         }
 
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {}
+        struct Unreachable: LocalizedError { var host: String; var errorDescription: String? { "Nothing answered at \(host). Check the spelling, or your connection." } }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let code = (error as NSError).code
+            guard !finished, code != NSURLErrorCancelled, code != 102 else { return }
+            let failure = Unreachable(host: ((error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host() ?? domain)
+            Task { _ = await onComplete(.failure(failure)) }
+        }
 
-        private func harvestCookies(from webView: WKWebView) {
+        private func harvestCookies(from webView: WKWebView, host: String) {
             let store = webView.configuration.websiteDataStore.httpCookieStore
             store.getAllCookies { [weak self] httpCookies in
                 guard let self, !self.finished else { return }
 
                 var cookies: [Cookie] = []
                 var csrfToken: String?
-                for cookie in httpCookies where self.matchesDomain(cookie.domain) {
+                for cookie in httpCookies where Self.matches(cookie.domain, host) {
                     cookies.append(Cookie(
                         name: cookie.name,
                         value: cookie.value,
@@ -68,19 +76,20 @@ struct LoginWebView: NSViewRepresentable {
                     }
                 }
 
-                let session = Session(domain: self.domain, cookies: cookies, csrfToken: csrfToken)
+                let session = Session(domain: host, cookies: cookies, csrfToken: csrfToken)
                 guard session.hasSessionCookie else {
                     // Not a completed login yet — let navigation continue.
                     return
                 }
+                // Visitors get a session cookie too, on pages such as a forgotten password.
                 self.finished = true
-                self.onComplete(.success(session))
+                Task { if await !self.onComplete(.success(session)) { self.finished = false } }
             }
         }
 
-        private func matchesDomain(_ cookieDomain: String) -> Bool {
-            let host = cookieDomain.hasPrefix(".") ? String(cookieDomain.dropFirst()) : cookieDomain
-            return domain == host || domain.hasSuffix(".\(host)") || host.hasSuffix(domain)
+        private static func matches(_ cookie: String, _ host: String) -> Bool {
+            let c = cookie.hasPrefix(".") ? String(cookie.dropFirst()) : cookie
+            return host == c || host.hasSuffix("." + c)
         }
     }
 }
