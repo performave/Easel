@@ -1,6 +1,7 @@
 name: release
 
-# A pushed tag such as v0.2.0 is built, signed, published, and put in the Homebrew tap.
+# A pushed tag such as v0.2.0 is built, signed and published. The Homebrew tap looks for new
+# releases by itself every hour.
 # CONTRIBUTING.md says how to cut a release and what to set up once.
 #
 # The MACOS_SIGNING repository variable picks the signature:
@@ -70,21 +71,3 @@ jobs:
           pre=(); [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" "build/Easel-$VERSION.zip" "build/Easel-$VERSION.zip.sha256" \
             --verify-tag --title "Easel $VERSION" --notes-file build/notes.md ${pre[@]+"${pre[@]}"}
-
-      - name: Update the Homebrew tap
-        if: steps.check.outputs.go && !contains(env.TAG, '-')
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          VERSION: ${{ steps.check.outputs.version }}
-        run: |
-          set -euo pipefail
-          [ -n "$HOMEBREW_TAP_TOKEN" ] || { echo "::warning::HOMEBREW_TAP_TOKEN isn't set, so the tap still has the previous version."; exit 0; }
-          sha=$(cut -d' ' -f1 "build/Easel-$VERSION.zip.sha256")
-          git clone --depth 1 "https://x-access-token:$HOMEBREW_TAP_TOKEN@github.com/performave/homebrew-tap.git" tap
-          cd tap
-          sed -i '' -E -e "s|^  version \".*\"|  version \"$VERSION\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Casks/easel.rb
-          git diff --quiet && { echo "The tap is up to date."; exit 0; }
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "easel $VERSION"
-          git push

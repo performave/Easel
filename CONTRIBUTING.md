@@ -112,22 +112,21 @@ Say what changed for them, not how.
 4. Commit as `chore(release): x.y.z`, then tag it: `git tag -a vx.y.z -m x.y.z`.
 5. Push the commit and the tag.
 
-The [release workflow](.github/workflows/release.yml) builds and signs the app,
-publishes it, and updates `Casks/easel.rb` in
-[homebrew-tap](https://github.com/performave/homebrew-tap).
+The [release workflow](.github/workflows/release.yml) builds and signs the app
+and publishes it. [homebrew-tap](https://github.com/performave/homebrew-tap)
+looks for a new release every hour and updates its cask.
 
-It needs these repository secrets once:
+The workflow signs with the repository's `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY` secrets. Set them from
+the certificate in your `Local.xcconfig`:
 
-| Secret | What it is |
-|---|---|
-| `APPLE_CERTIFICATE` | base64 of the certificate and its private key, exported from Keychain Access as a `.p12` |
-| `APPLE_CERTIFICATE_PASSWORD` | the password given to that `.p12` |
-| `APPLE_SIGNING_IDENTITY` | its full name, as `security find-identity -v -p codesigning` prints it |
-| `HOMEBREW_TAP_TOKEN` | a fine-grained token that can write to the contents of `homebrew-tap` |
+```sh
+scripts/set-signing-secrets.sh
+```
 
 A free account's Apple Development certificate lasts a year. When it runs out,
-replace the first three. A release can also be made on a Mac that has the
-certificate: `scripts/package.sh` leaves the same zip, checksum and notes in
+run that again with the new one. A release can also be made on a Mac that has
+the certificate: `scripts/package.sh` leaves the same zip, checksum and notes in
 `build/`, and the workflow stands aside for a tag that is already published.
 
 Releases aren't notarized, which needs a paid Apple Developer account.
