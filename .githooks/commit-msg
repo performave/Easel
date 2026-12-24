@@ -1,0 +1,2 @@
+#!/bin/bash
+exec "$(git rev-parse --show-toplevel)/scripts/check-commit-message.sh" "$(grep -v '^#' "$1" | sed '/./,$!d' | head -1)"
