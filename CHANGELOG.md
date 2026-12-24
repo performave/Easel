@@ -9,6 +9,8 @@ What counts as a breaking change here, and how a release is cut, is in
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 An assignment is now one page, with what you open beside it in tabs, in place
 of the row of columns.
 
@@ -91,6 +93,7 @@ instead of the course it is filed under.
 
 First proof of concept, for macOS, Windows and Linux.
 
-[Unreleased]: https://github.com/performave/Easel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/performave/Easel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/performave/Easel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/performave/Easel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/performave/Easel/releases/tag/v0.1.0
