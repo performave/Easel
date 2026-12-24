@@ -37,6 +37,7 @@ instead of the course it is filed under.
   Canvas through Easel, as far as you trust each one.
 - Reading what you opened before while offline.
 - Installing and updating with Homebrew.
+- The source is open under the MIT License.
 
 ### Changed
 

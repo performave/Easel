@@ -7,6 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/performave/Easel?label=release&color=1f6feb)](https://github.com/performave/Easel/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/performave/Easel/build.yml?branch=main&label=build)](https://github.com/performave/Easel/actions/workflows/build.yml)
 ![macOS 15 or later](https://img.shields.io/badge/macOS-15%2B-black)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 
 [Install](#install) · [What it does](#what-it-does) · [AI apps](#ai-apps) · [Privacy](#privacy) · [Contributing](CONTRIBUTING.md)
 
@@ -114,6 +115,8 @@ open Easel.xcodeproj
 
 Debug builds can run without an account, against the invented school in these pictures. [CONTRIBUTING.md](CONTRIBUTING.md) covers that, along with signing, commit messages and releases.
 
----
+## License
+
+[MIT](LICENSE). The bundled Geist typeface has its own license, the [SIL Open Font License](Easel/Resources/Fonts/OFL.txt).
 
 Easel is not made or endorsed by Instructure, which makes Canvas.
